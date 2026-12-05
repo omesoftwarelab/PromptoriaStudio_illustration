@@ -1,0 +1,26 @@
+label,value,checked
+vibrant colors,vibrant colors,false
+pastel colors,pastel colors,false
+muted colors,muted colors,false
+monochrome,monochrome,false
+grayscale,grayscale,false
+limited palette,limited palette,false
+full color,full color,false
+flat colors,flat colors,false
+warm colors,warm colors,false
+cool colors,cool colors,false
+bright colors,bright colors,false
+dark colors,dark colors,false
+soft colors,soft colors,false
+neon colors,neon colors,false
+earth tones,earth tones,false
+high contrast,high contrast,false
+low contrast,low contrast,false
+complementary colors,complementary colors,false
+analogous colors,analogous colors,false
+colorful,colorful,false
+rainbow,rainbow,false
+duotone,duotone,false
+color gradient,color gradient,false
+iridescent,iridescent,false
+transparent colors,transparent colors,false

@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 環境設定・秘密情報
+.env
+.env.*
+/config.json
+
+# ユーザーデータ
+/usr-data/
+
+# ログ
+*.log
+
+# キャッシュ
+cache/
+PIL/
+
+# データベース
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# 画像ファイル
+*.jpg
+*.jpeg
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 他スクリプト
+find_unused_functions.py
+png_metadata_extractor.py
+remove_duplicate_nsfw_keywords.py
+requirements_candidate.txt
+requirements_report.txt
+structure.txt
+unused_functions_report.txt

@@ -1,0 +1,659 @@
+
+<!doctype html>
+<html lang="ja">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Prompotoria Studio</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='prompt/style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='shared/ui.css') }}">
+</head>
+
+<body>
+
+<main class="page">
+
+    <div class="fixed-header">
+
+        <header class="header">
+            <div>
+                <h1>Prompotoria Studio - illust v0.1 -</h1>
+                <p>Forge Neo x Anima向けのプロンプト生成を支援します</p>
+            </div>
+
+            <div class="header-menu-wrap">
+                <button
+                    type="button"
+                    id="hamburgerButton"
+                    class="hamburger-button"
+                    aria-label="メニュー"
+                    aria-expanded="false"
+                    aria-controls="hamburgerMenu"
+                >
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </button>
+
+                <div id="hamburgerMenu" class="hamburger-menu" hidden>
+                    <button type="button" id="openTagBuildModal">
+                        タグ辞書データを構築
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        
+        <nav class="main-tabs" aria-label="メインメニュー">
+            <button type="button"
+                    class="viewer-tab"
+                    onclick="window.open('/lora/', '_blank')">
+                キャラLoRA用のデータ作成
+            </button>
+            
+            <button type="button"
+                    class="viewer-tab"
+                    onclick="window.open('/viewer/', 'anima_viewer')">
+                画像ビューワー
+            </button>
+
+            <div class="generation-controls">
+
+                <!-- 画像サイズ -->
+                <select id="generationSize"
+                        aria-label="画像サイズ">
+                    <option value="1:1">1:1（真四角）</option>
+                    <option value="4:3">4:3（横長）</option>
+                    <option value="16:9">16:9（横長）</option>
+                    <option value="3:4">3:4（縦長）</option>
+                    <option value="9:16">9:16（縦長）</option>
+                </select>
+
+                <!-- ステップ数 -->
+                <label for="generationSteps" class="generation-steps-label">
+                    Steps
+                </label>
+                <input type="number"
+                    id="generationSteps"
+                    value="30"
+                    min="1"
+                    max="150"
+                    step="1"
+                    aria-label="Sampling Steps"
+                    title="Sampling Steps">
+
+                <!-- シード値 -->
+                <input type="number"
+                    id="generationSeed"
+                    value="-1"
+                    min="-1"
+                    step="1"
+                    aria-label="シード値">
+
+                <!-- ランダム / 固定 -->
+                <button type="button"
+                        id="seedModeToggle"
+                        class="button secondary"
+                        aria-pressed="true"
+                        title="シード値のランダム・固定を切り替え">
+                    ランダム
+                </button>
+
+                <!-- 生成 -->
+                <button type="button"
+                        id="generateImageButton"
+                        class="button primary">
+                    イラスト生成
+                </button>
+
+                <!-- 中断 -->
+                <button type="button"
+                        id="interruptImageButton"
+                        class="button danger"
+                        disabled>
+                    中断
+                </button>
+
+            </div>
+        </nav>
+
+    </div>
+
+    <div id="appStatusBar"
+        class="app-status-bar"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        hidden>
+        <span id="appStatusMessage"></span>
+        <button id="appStatusClose"
+                type="button"
+                aria-label="メッセージを閉じる"
+                title="閉じる">×</button>
+    </div>
+
+    <section id="generationPanel"
+             class="tab-panel active"
+             data-tab-panel="generation">
+
+        <div class="workspace">
+
+            <!-- =====================================
+                 左カラム：保存履歴
+                 ===================================== -->
+            <aside class="history-panel">
+
+                <div class="history-heading">
+                    <h2>保存履歴</h2>
+                    <button id="reloadHistory"
+                            class="button secondary small"
+                            type="button">
+                        更新
+                    </button>
+                </div>
+
+                <div class="history-actions">
+                    <button id="saveButton"
+                            class="button primary"
+                            type="button">
+                        保存
+                    </button>
+
+                    <button id="overwriteButton"
+                            class="button secondary"
+                            type="button"
+                            disabled>
+                        上書き
+                    </button>
+
+                    <button id="deleteButton"
+                            class="button danger"
+                            type="button"
+                            disabled>
+                        削除
+                    </button>
+                </div>
+
+                <div id="historyList" class="history-list">
+                    <p class="history-empty">履歴を読み込んでいます。</p>
+                </div>
+
+            </aside>
+
+
+            <!-- =====================================
+                 中央カラム：プロンプト生成
+                 ===================================== -->
+            <div class="editor">
+
+                <!-- 最終プロンプト -->
+                <section class="panel final-prompt-panel">
+                    <div class="form-group">
+                        <input
+                            type="text"
+                            id="historyTitle"
+                            placeholder="タイトル"
+                            maxlength="60"
+                        >
+                    </div>
+
+                    <div class="prompt-output-grid">
+
+                        <!-- ポジティブプロンプト -->
+                        <div class="prompt-output" id="finalPromptContainer">
+                            <div class="prompt-output-header">
+                                <h3>ポジティブプロンプト</h3>
+
+                                <button id="copyFinalPromptButton"
+                                        type="button"
+                                        class="copy-icon-button"
+                                        title="ポジティブプロンプトをコピー"
+                                        aria-label="ポジティブプロンプトをコピー"
+                                        onclick="copyTextareaById('finalPromptPreview', this)">
+                                    <svg viewBox="0 0 24 24"
+                                        width="18"
+                                        height="18"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round">
+                                        <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                                        <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path>
+                                    </svg>
+                                </button>
+                            </div>
+
+                            <textarea id="finalPromptPreview" readonly></textarea>
+                        </div>
+
+                        <!-- ネガティブプロンプト -->
+                        <div class="prompt-output">
+                            <div class="prompt-output-header">
+                                <h3>ネガティブプロンプト</h3>
+
+                                <button id="copyNegativePromptButton"
+                                        type="button"
+                                        class="copy-icon-button"
+                                        title="ネガティブプロンプトをコピー"
+                                        aria-label="ネガティブプロンプトをコピー"
+                                        onclick="copyTextareaById('NegativePrompt', this)">
+                                    <svg viewBox="0 0 24 24"
+                                        width="18"
+                                        height="18"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round">
+                                        <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                                        <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path>
+                                    </svg>
+                                </button>
+                            </div>
+
+                            <textarea id="NegativePrompt"
+                                    rows="4"
+                                    placeholder="Negative Prompt"></textarea>
+                        </div>
+
+                    </div>
+
+                </section>
+
+                <nav class="settings-tabs" aria-label="プロンプト設定">
+                    <button type="button" class="settings-tab"
+                            data-settings-tab="lora" aria-selected="false">
+                        LoRA
+                    </button>
+
+                    <button type="button" class="settings-tab active"
+                            data-settings-tab="quality" aria-selected="true">
+                        品質・基本タグ
+                    </button>
+                    <button type="button" class="settings-tab"
+                            data-settings-tab="composition" aria-selected="false">
+                        構図設定
+                    </button>
+                    <button type="button" class="settings-tab"
+                            data-settings-tab="prompt" aria-selected="false">
+                        プロンプト
+                    </button>
+                    <button type="button" class="settings-tab"
+                            data-settings-tab="other" aria-selected="false">
+                        その他
+                    </button>
+                </nav>
+
+                
+                <div class="editor-scroll">
+                    <!-- LoRA -->
+                    <section class="panel settings-tab-panel"
+                            data-settings-panel="lora"
+                            hidden>
+
+                        <div class="tag-category">
+                            <div class="lora-toolbar">
+                                <button type="button" id="refreshLoras">
+                                    LoRA一覧を更新
+                                </button>
+
+                                <select id="loraSelect">
+                                    <option value="">LoRAを選択してください</option>
+                                </select>
+
+                                <button type="button" id="addLora">
+                                    追加
+                                </button>
+                            </div>
+
+                            <div id="loraMetadata">
+                                <p class="hint">LoRAを選択してください。</p>
+                            </div>
+                        </div>
+
+                        <div class="tag-category">
+                            <div id="selectedLoras">
+                                <p class="hint">LoRAは追加されていません。</p>
+                            </div>
+                        </div>
+
+                    </section>
+
+                    <!-- 品質・基本タグ -->
+                    <section class="panel fixed-tags-panel settings-tab-panel"
+                        data-settings-panel="quality">
+
+                        <div class="tag-category">
+                            <h3>品質タグ</h3>
+                            <div class="tag-options" id="qualityTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>スコアタグ</h3>
+                            <select id="fixedScore"
+                                    class="fixed-tag-select"></select>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>解像度・作品メタタグ</h3>
+                            <div class="tag-options" id="metaTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>年代・時代</h3>
+                            <div class="tag-select-row">
+                                <div>
+                                    <label for="fixedYearEra">時代</label>
+                                    <select id="fixedYearEra"></select>
+                                </div>
+
+                                <div>
+                                    <label for="fixedYearNumber">西暦</label>
+                                    <select id="fixedYearNumber"></select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>安全区分</h3>
+                            <select id="fixedSafety"></select>
+                        </div>
+
+                    </section>
+
+                    <!-- カメラ設定 -->
+                    <section class="panel settings-tab-panel"
+                            data-settings-panel="composition"
+                            hidden>
+
+                        <div class="view-selection">
+
+                            <div class="view-item">
+                                <label for="viewPosition">カメラ位置</label>
+                                <select id="viewPosition"></select>
+                            </div>
+
+                            <div class="view-item">
+                                <label for="viewAngle">カメラアングル</label>
+                                <select id="viewAngle"></select>
+                            </div>
+
+                            <div class="view-item">
+                                <label for="viewShot">撮影範囲・構図</label>
+                                <select id="viewShot"></select>
+                            </div>
+
+                            <div class="view-item">
+                                <label for="viewSpecial">撮影表現</label>
+                                <select id="viewSpecial"></select>
+                            </div>
+
+                        </div>
+                    </section>
+
+                    <!-- プロンプト -->
+                    <section class="panel settings-tab-panel"
+                            data-settings-panel="prompt"
+                            hidden>
+
+
+                        <h3>ポジティブプロンプト（タグ）</h3>
+
+                        <textarea id="PositiveTags"
+                                rows="5"
+                                placeholder="例：1girl, long hair, blue eyes, sitting"></textarea>
+
+                        <h3>ポジティブプロンプト（自然文）</h3>
+                        <textarea id="PositiveNatural"
+                                rows="4"
+                                placeholder="例：A girl is sitting on a bench in a quiet park."></textarea>
+
+                        <div id="errorMessage"
+                            class="error"
+                            role="alert"></div>
+
+                    </section>
+
+                    <!-- その他の設定 -->
+                    <section class="panel settings-tab-panel"
+                        data-settings-panel="other"
+                        hidden>
+
+                        <div class="tag-category">
+                            <h3>カラーリング</h3>
+                            <div class="tag-options" id="colorTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>描画・画風</h3>
+                            <div class="tag-options" id="styleTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>線画・仕上げ</h3>
+                            <div class="tag-options" id="finishTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>雰囲気 - 空気感、世界観、色調、画面全体の印象</h3>
+                            <div class="tag-options" id="atmosphereTagsOptions"></div>
+                        </div>
+
+                        <div class="tag-category">
+                            <h3>光学表現 - 光の挙動、レンズ効果、被写界深度、視覚的なエフェクト</h3>
+                            <div class="tag-options" id="opticalEffectsTagsOptions"></div>
+                        </div>
+                        
+
+                    </section>
+
+                </div>
+
+            </div>
+
+
+            <!-- =====================================
+                 右カラム：日本語・英語翻訳
+                 ===================================== -->
+            <aside class="translation-panel">
+
+                <nav class="support-tabs" aria-label="プロンプト作成支援">
+                    <button type="button"
+                            class="support-tab active"
+                            data-support-tab="tag-dictionary"
+                            aria-selected="true">
+                        タグ辞書
+                    </button>
+                    <button type="button"
+                            class="support-tab"
+                            data-support-tab="translation"
+                            aria-selected="false">
+                        LLM翻訳
+                    </button>
+                </nav>
+
+                <div class="support-scroll">
+
+                    <section class="panel support-tab-panel"
+                            data-support-panel="translation"
+                            hidden>
+
+                    <label for="inputText">日本語</label>
+                    <textarea id="inputText"
+                              rows="5"
+                              placeholder="例：一人の女の子が公園のベンチに座っている。ベンチの前には噴水がある。"></textarea>
+
+                    <div class="actions">
+                        <button id="translateButton"
+                                class="button primary"
+                                type="button">
+                            英訳
+                        </button>
+
+                        <span id="busyText"
+                              class="hint"
+                              aria-live="polite"></span>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <div class="translation-result">
+                        <textarea id="translatedText"
+                                rows="5"
+                                placeholder="ここに英訳結果が表示されます。"></textarea>
+
+                        <button id="copyTranslatedTextButton"
+                            type="button"
+                            class="copy-icon-button"
+                            title="英訳結果をコピー"
+                            aria-label="英訳結果をコピー"
+                            onclick="copyTextareaById('translatedText', this)">
+                            <svg viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                                <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="header-actions">
+                        <div id="serverStatus" class="status status-unknown">
+                            llama-server 確認中
+                        </div>
+                    </div>
+
+                    <div id="metrics"
+                        class="metrics"
+                        aria-live="polite"></div>
+
+                    </section>
+
+                    <!-- タグ辞書 -->
+                    <section class="panel support-tab-panel"
+                            data-support-panel="tag-dictionary">
+
+                        <label class="nsfw-toggle">
+                            <input type="checkbox" id="showNsfwTags">
+                            NSFWワードを表示
+                        </label>
+
+                        <div class="tag-dictionary-search">
+                            <input type="search"
+                                id="tagDictionarySearch"
+                                placeholder="タグ名・日本語訳で検索">
+
+                            <select id="tagDictionaryCategory">
+                                <option value="all">すべてのカテゴリ</option>
+                                <option value="0">General</option>
+                                <option value="1">Artist</option>
+                                <option value="3">Copyright</option>
+                                <option value="4">Character</option>
+                                <option value="5">Meta</option>
+                            </select>
+                        </div>
+
+                        <p class="hint">タグをクリックするとクリップボードにコピーされます。</p>
+
+                        <div id="tagDictionaryResults">
+                            <p class="hint">タグを検索してください。</p>
+                        </div>
+
+                    </section>
+
+                    </div>
+
+                    </aside>
+
+        </div>
+
+    </section>
+
+    <footer>
+        バージョン0.1。バグあるかもしれません。
+    </footer>
+
+</main>
+
+<script src="{{ url_for('static', filename='prompt/status.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/clipboard.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/storage.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/anima.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='prompt/app.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/settings-tabs.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/tag-dictionary.js') }}"></script>
+
+
+<div id="tagBuildModal" class="modal-overlay" hidden>
+    <section
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tagBuildTitle"
+    >
+        <div class="modal-header">
+            <h2 id="tagBuildTitle">タグ辞書データの構築</h2>
+            <button
+                type="button"
+                id="closeTagBuildModal"
+                class="modal-close"
+                aria-label="閉じる"
+            >×</button>
+        </div>
+
+        <p class="hint">
+            data/tags.jsonから、本アプリ用のデータを生成します。
+            元ファイルは変更されません。
+        </p>
+
+        <div class="tag-build-file">
+            <span>元データ</span>
+            <strong id="tagSourceStatus">確認中...</strong>
+        </div>
+
+        <div class="tag-build-file">
+            <span>処理済みデータ</span>
+            <strong id="tagProcessedStatus">確認中...</strong>
+        </div>
+
+        <p id="tagBuildMessage" class="tag-build-message">
+            データの状態を確認しています。
+        </p>
+
+        <div id="tagBuildProgress" class="tag-build-progress" hidden>
+            <div class="tag-build-progress-info">
+                <span id="tagBuildProgressCount">0 / 0 件</span>
+                <strong id="tagBuildProgressPercent">0%</strong>
+            </div>
+
+            <div class="tag-build-progress-track">
+                <div
+                    id="tagBuildProgressBar"
+                    class="tag-build-progress-bar"
+                    style="width: 0%"
+                ></div>
+            </div>
+
+            <p id="tagBuildProgressStage">開始準備中</p>
+        </div>
+
+        <div class="modal-actions">
+            <button type="button" id="buildTagDictionaryButton"
+                    class="button primary" disabled>
+                データを構築
+            </button>
+        </div>
+    </section>
+</div>
+
+</body>
+</html>

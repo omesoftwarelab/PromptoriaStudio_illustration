@@ -1,0 +1,24 @@
+label,value,checked
+realistic shadows,realistic shadows,false
+depth of field,depth of field,false
+shallow depth of field,shallow depth of field,false
+deep depth of field,deep depth of field,false
+bokeh,bokeh,false
+light particles,light particles,false
+volumetric lighting,volumetric lighting,false
+god rays,god rays,false
+backlighting,backlighting,false
+subsurface scattering,subsurface scattering,false
+bloom,bloom,false
+lens flare,lens flare,false
+soft rim lighting,soft rim lighting,false
+dramatic lighting,dramatic lighting,false
+soft focus,soft focus,false
+motion blur,motion blur,false
+chromatic aberration,chromatic aberration,false
+floating dust,floating dust,false
+sparkles,sparkles,false
+glowing particles,glowing particles,false
+warm lighting,warm lighting,false
+cool lighting,cool lighting,false
+color contrast,color contrast,false

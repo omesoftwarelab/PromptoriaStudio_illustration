@@ -1,0 +1,10 @@
+.copy-icon-button { width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:1px solid #454a56; border-radius:6px; background:#252a34; color:#e8eaf0; cursor:pointer; flex-shrink:0; }
+.copy-icon-button:hover:not(:disabled) { background:#363d4b; }
+.copy-icon-button.copied, .copy-icon-button.copied:hover { background:#285b43; color:#7bd8a5; }
+#serverStatus { display:inline-flex; align-items:center; justify-content:center; padding:7px 12px; border:1px solid #343944; border-radius:20px; background:#1b1f27; color:#aeb5c2; font-size:12px; white-space:nowrap; }
+#serverStatus.online { border-color:#285b43; color:#7bd8a5; }
+#serverStatus.offline { border-color:#663b3b; color:#ff9292; }
+button.translation-direction { display:inline-flex; position:relative; width:112px; height:36px; padding:3px; border:1px solid #414754; border-radius:20px; background:#292e39; color:#e8eaf0; gap:0; align-items:center; }
+.translation-direction span { flex:1; position:relative; z-index:1; text-align:center; font-size:13px; }
+.translation-direction::before { content:''; position:absolute; left:3px; top:3px; width:50px; height:28px; border-radius:16px; background:#536b9e; transition:transform .15s; }
+.translation-direction[aria-pressed="true"]::before { transform:translateX(54px); }

@@ -1,0 +1,5 @@
+label,value,checked
+safe,safe,true
+sensitive,sensitive,false
+nsfw,nsfw,false
+explicit,explicit,false

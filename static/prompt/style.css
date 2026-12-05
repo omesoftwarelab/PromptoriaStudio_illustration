@@ -1,0 +1,1597 @@
+
+:root {
+    color-scheme: dark;
+    font-family: "Segoe UI", "Meiryo", sans-serif;
+    background: #111318;
+    color: #e8eaf0;
+    font-synthesis: none;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+}
+
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    background: #111318;
+    color: #e8eaf0;
+}
+
+/* --------------------------------------------------
+   1. ページ全体・基本レイアウト
+-------------------------------------------------- */
+
+.page {
+    width: min(100% - 32px, 1800px);
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
+    padding: 10px 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* --------------------------------------------------
+   2. ヘッダー
+-------------------------------------------------- */
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 12px;
+    padding: 12px 16px;
+}
+
+.header > div:first-child {
+    margin-left: 50px;
+}
+
+.header h1 {
+    margin: 0;
+    font-size: 25px;
+    font-weight: 650;
+}
+
+.header p {
+    margin: 7px 0 0;
+    color: #9299a7;
+    font-size: 13px;
+}
+
+.fixed-header {
+    position: relative;
+    top: auto;
+    z-index: 1000;
+    flex: 0 0 auto;
+    background: #111318;
+    padding-top: 10px;
+}
+
+/* LLM Server・Forge Neo 共通ステータス */
+#serverStatus,
+#forgeStatus {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 12px;
+    border: 1px solid #343944;
+    border-radius: 20px;
+    background: #1b1f27;
+    color: #aeb5c2;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+#serverStatus.online,
+#forgeStatus.online {
+    border-color: #285b43;
+    color: #7bd8a5;
+}
+
+#serverStatus.offline,
+#forgeStatus.offline {
+    border-color: #663b3b;
+    color: #ff9292;
+}
+
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.header-actions a.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 12px;
+    border: 1px solid #414754;
+    border-radius: 8px;
+    background: #292e39;
+    color: #e8eaf0;
+    font-size: 12px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.header-actions a.button:hover {
+    border-color: #65769e;
+    background: #343c4d;
+}
+
+/* =====================================
+   イラスト生成コントロール
+   ===================================== */
+.main-tabs {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    width: 100%;
+}
+
+.main-tab,
+.viewer-tab {
+    flex-shrink: 0;
+}
+
+.generation-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.generation-controls select,
+.generation-controls input {
+    height: 36px;
+    box-sizing: border-box;
+}
+
+.generation-controls select {
+    width: 110px;
+    min-width: 110px;
+    max-width: 110px;
+    padding: 0 6px;
+    font-size: 13px;
+}
+
+.generation-controls input {
+    width: 120px;
+}
+
+.generation-controls button {
+    white-space: nowrap;
+}
+
+.generation-steps-label {
+    color: #aeb5c2;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+/* シードモード切り替えスイッチ */
+#seedModeToggle {
+    position: relative;
+    width: 112px;
+    min-width: 112px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid #414754;
+    border-radius: 20px;
+    background: #292e39;
+    color: #e8eaf0;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+/* スイッチの移動部分 */
+#seedModeToggle::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 50px;
+    height: 28px;
+    border-radius: 16px;
+    background: #536b9e;
+    transition: transform 0.2s;
+}
+
+/* ランダム表示 */
+#seedModeToggle::after {
+    content: "ランダム";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 56px;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    pointer-events: none;
+}
+
+/* 固定モード */
+#seedModeToggle[aria-pressed="false"]::before {
+    transform: translateX(54px);
+}
+
+#seedModeToggle[aria-pressed="false"]::after {
+    content: "固定";
+    left: 56px;
+    color: white;
+}
+
+#interruptImageButton:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+
+
+/* --------------------------------------------------
+   3. メイン画面レイアウト
+   左：履歴
+   中央：プロンプト編集
+   右：翻訳
+-------------------------------------------------- */
+
+#generationPanel {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr) 400px;
+    align-items: stretch;
+    gap: 20px;
+    overflow: hidden;
+    margin-top: 16px;
+}
+
+#generationPanel .workspace {
+    display: contents;
+}
+
+#generationPanel .history-panel {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+#generationPanel .editor {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+#generationPanel .translation-panel {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+.panel {
+    margin-bottom: 18px;
+    padding: 22px;
+}
+
+/* --------------------------------------------------
+   4. 左：履歴パネル
+-------------------------------------------------- */
+
+.history-panel {
+    position: static;
+    top: auto;
+    max-height: none;
+    min-height: 0;
+    padding: 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.history-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex: 0 0 auto;
+}
+
+.history-heading h2 {
+    margin: 0;
+    font-size: 16px;
+}
+
+.history-actions {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex: 0 0 auto;
+}
+
+.history-actions .button {
+    flex: 1;
+}
+
+.history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.history-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 11px;
+    border: 1px solid #343944;
+    border-radius: 8px;
+    background: #11141a;
+    text-align: left;
+}
+
+.history-item:hover {
+    border-color: #65769e;
+    background: #222936;
+}
+
+.history-item.selected {
+    border-color: #718bc8;
+    background: #28334a;
+}
+
+.history-title {
+    width: 100%;
+    color: #e8eaf0;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.history-date {
+    color: #9299a7;
+    font-size: 11px;
+}
+
+.history-empty {
+    margin: 8px 0;
+    color: #9299a7;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* 履歴タイトル入力欄 */
+
+#historyTitle {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    margin: 0 0 14px;
+    border: 1px solid #3b414d;
+    border-radius: 6px;
+    background: #181b22;
+    color: #e8eaf0;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    outline: none;
+}
+
+#historyTitle::placeholder {
+    color: #858b98;
+    font-weight: 400;
+}
+
+#historyTitle:focus {
+    border-color: #6b8fd6;
+    box-shadow: 0 0 0 2px rgb(107 143 214 / 18%);
+}
+
+/* --------------------------------------------------
+   5. 中央：エディタ・プロンプト編集
+-------------------------------------------------- */
+
+.editor {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.editor-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* 最終プロンプト */
+
+.final-prompt-panel {
+    position: relative;
+    top: auto;
+    flex: 0 0 auto;
+    z-index: 10;
+    background: #191c23;
+}
+
+#finalPromptContainer {
+    position: relative;
+}
+
+/* --------------------------------------------------
+   6. 入力欄・共通フォーム
+-------------------------------------------------- */
+
+label {
+    display: block;
+    margin-bottom: 9px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.select-row {
+    display: flex;
+    gap: 10px;
+}
+
+select,
+textarea {
+    width: 100%;
+    border: 1px solid #3a404c;
+    border-radius: 8px;
+    outline: none;
+    background: #11141a;
+    color: #e8eaf0;
+    font: inherit;
+}
+
+select {
+    min-width: 0;
+    padding: 11px 12px;
+    font-size: 14px;
+}
+
+textarea {
+    display: block;
+    min-height: 150px;
+    padding: 15px;
+    resize: vertical;
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+#inputText,
+#translatedText {
+    height: 180px;
+    min-height: 180px;
+}
+
+select:focus,
+textarea:focus {
+    border-color: #718bd4;
+    box-shadow: 0 0 0 2px rgb(113 139 212 / 15%);
+}
+
+.hint {
+    margin: 9px 0 18px;
+    color: #9299a7;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.input-label {
+    margin-top: 22px;
+}
+
+/* --------------------------------------------------
+   7. ボタン共通
+-------------------------------------------------- */
+
+button {
+    border: 1px solid #414754;
+    border-radius: 8px;
+    padding: 10px 16px;
+    background: #292e39;
+    color: #e8eaf0;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+button:hover:not(:disabled) {
+    border-color: #65769e;
+    background: #343c4d;
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+button[hidden] {
+    display: none;
+}
+
+.button {
+    flex: 0 0 auto;
+}
+
+.button.small {
+    padding: 6px 10px;
+    font-size: 11px;
+}
+
+.button.primary {
+    border-color: #526ba8;
+    background: #40588e;
+    color: #fff;
+    font-weight: 600;
+}
+
+.button.primary:hover:not(:disabled) {
+    border-color: #718bc8;
+    background: #4d68a5;
+}
+
+.button.danger {
+    border-color: #754343;
+    background: #48272c;
+    color: #ffb0b0;
+}
+
+.button.danger:hover:not(:disabled) {
+    border-color: #a45b5b;
+    background: #603238;
+}
+
+/* --------------------------------------------------
+   8. プロンプト作成支援パネル
+-------------------------------------------------- */
+
+.translation-panel {
+    position: static;
+    top: auto;
+    max-height: none;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.support-tabs {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #343944;
+}
+
+.support-tab {
+    flex: 1;
+    padding: 9px 16px;
+    border: 1px solid #414754;
+    border-radius: 7px;
+    background: #1b1f27;
+    color: #aeb5c2;
+}
+
+.support-tab.active {
+    border-color: #526ba8;
+    background: #40588e;
+    color: #fff;
+}
+
+.support-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.support-tab-panel {
+    margin-bottom: 0;
+    padding: 12px 8px;
+}
+
+.support-tab-panel[hidden] {
+    display: none !important;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 16px;
+}
+
+#translateButton {
+    min-width: 150px;
+    padding: 12px 22px;
+    font-size: 14px;
+    margin-bottom: 12px;
+}
+
+#busyText {
+    margin: 0;
+}
+
+.translation-result {
+    position: relative;
+}
+
+.translation-result textarea {
+    display: block;
+    width: 100%;
+    padding-right: 42px;
+}
+
+/* --------------------------------------------------
+   9. コピーアイコンボタン
+-------------------------------------------------- */
+
+.copy-icon-button {
+    position: absolute;
+    right: 0;
+    top: -38px;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid #454a56;
+    border-radius: 6px;
+    background: #252a34;
+    color: #e8eaf0;
+    cursor: pointer;
+}
+
+.copy-icon-button:hover {
+    background: #363d4b;
+}
+
+#finalPromptContainer .copy-icon-button {
+    right: 0;
+    top: -38px;
+}
+
+.prompt-output .copy-icon-button {
+    position: static;
+    flex: 0 0 32px;
+}
+
+/* --------------------------------------------------
+   10. ポジティブ・ネガティブプロンプト
+-------------------------------------------------- */
+
+.prompt-output-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.prompt-output {
+    min-width: 0;
+}
+
+.prompt-output-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.prompt-output-header h3 {
+    margin: 0;
+    font-size: 13px;
+}
+
+.prompt-output textarea {
+    width: 100%;
+    min-height: 180px;
+    height: 180px;
+    resize: vertical;
+}
+
+/* --------------------------------------------------
+   11. 生成情報・エラー
+-------------------------------------------------- */
+
+.metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin-top: 15px;
+    color: #929baa;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.metric {
+    display: inline-flex;
+    gap: 5px;
+}
+
+.metric strong {
+    color: #c9d2e5;
+    font-weight: 600;
+}
+
+#errorMessage {
+    display: none;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid #754343;
+    border-radius: 8px;
+    background: #2b1c20;
+    color: #ffaaaa;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#errorMessage.visible {
+    display: block;
+}
+
+/* --------------------------------------------------
+   12. タブ
+-------------------------------------------------- */
+
+.tab-panel[hidden] {
+    display: none !important;
+}
+
+.settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #343944;
+}
+
+.settings-tab {
+    padding: 9px 16px;
+    border: 1px solid #414754;
+    border-radius: 7px;
+    background: #1b1f27;
+    color: #aeb5c2;
+}
+
+.settings-tab.active {
+    border-color: #526ba8;
+    background: #40588e;
+    color: #fff;
+}
+
+.settings-tab-panel[hidden] {
+    display: none !important;
+}
+
+/* ポジティブプロンプトの見出し */
+[data-settings-panel="prompt"] h3 {
+    margin: 10px 0 10px;
+    color: #cbd5e8;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* --------------------------------------------------
+   13. LoRAタグ
+-------------------------------------------------- */
+
+.lora-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.lora-toolbar select {
+    flex: 1;
+    min-width: 0;
+}
+
+#loraMetadata textarea,
+.selected-lora textarea {
+    width: 100%;
+    resize: vertical;
+}
+
+.selected-lora {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    margin-bottom: 8px;
+    border: 1px solid #343944;
+    border-radius: 8px;
+}
+
+.selected-lora-name {
+    flex: 0 0 180px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.selected-lora-weight-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.selected-lora-weight-group label {
+    line-height: normal;
+    margin: 0;
+    padding: 0;
+    vertical-align: middle;
+}
+
+.selected-lora-trigger-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.selected-lora > button {
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+/* --------------------------------------------------
+   14. 固定プロンプトタグ
+-------------------------------------------------- */
+
+.fixed-tags-panel {
+    padding: 18px 22px;
+}
+
+.fixed-tags-panel > h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.fixed-tags-panel .hint {
+    margin: 7px 0 14px;
+}
+
+.tag-category {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #30343e;
+}
+
+.tag-category h3 {
+    margin: 0 0 10px;
+    color: #cbd5e8;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.tag-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+
+.tag-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: #c5cad5;
+    font-size: 12px;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.tag-options input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: #718bd4;
+    cursor: pointer;
+}
+
+.fixed-tags-panel select {
+    width: auto;
+    min-width: 150px;
+    padding: 8px 10px;
+    font-size: 13px;
+}
+
+.tag-select-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.tag-select-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tag-select-row label {
+    margin: 0;
+    color: #9299a7;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+/* --------------------------------------------------
+   15. カメラ設定
+-------------------------------------------------- */
+
+.view-selection {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.view-item {
+    min-width: 0;
+}
+
+.view-item h3 {
+    margin: 0 0 8px;
+}
+
+.view-item select {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+
+/* =====================================
+   16. タグ辞書
+   ===================================== */
+
+.tag-dictionary-search {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.tag-dictionary-search input {
+    width: 100%;
+    min-width: 0;
+}
+
+.tag-dictionary-search select {
+    width: 100%;
+}
+
+.tag-dictionary-search input,
+.tag-dictionary-search select {
+    padding: 10px 12px;
+    border: 1px solid #3a404c;
+    border-radius: 8px;
+    background: #11141a;
+    color: #e8eaf0;
+    font-size: 14px;
+}
+
+.tag-dictionary-search input::placeholder {
+    color: #858b98;
+}
+
+.tag-dictionary-search input:focus,
+.tag-dictionary-search select:focus {
+    border-color: #718bd4;
+    outline: none;
+    box-shadow: 0 0 0 2px rgb(113 139 212 / 15%);
+}
+
+.tag-dictionary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.tag-dictionary-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 10px;
+    width: 100%;
+    padding: 11px 14px;
+    border: 1px solid #343944;
+    border-radius: 8px;
+    background: #181c24;
+    color: #e8eaf0;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.tag-dictionary-item:hover {
+    border-color: #65769e;
+    background: #252d3b;
+}
+
+.tag-dictionary-item.copied {
+    border-color: #397b59;
+    background: #1b3026;
+}
+
+.tag-dictionary-name {
+    grid-column: 1;
+    grid-row: 1;
+    color: #e8eaf0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.tag-dictionary-japanese {
+    grid-column: 1;
+    grid-row: 2;
+    color: #c0c8d6;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.tag-dictionary-info {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    color: #9299a7;
+    font-size: 11px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .tag-dictionary-search {
+        flex-direction: column;
+    }
+
+    .tag-dictionary-search select {
+        width: 100%;
+    }
+
+    .tag-dictionary-item {
+        grid-template-columns: 1fr auto;
+        gap: 5px 10px;
+    }
+
+    .tag-dictionary-name {
+        grid-column: 1;
+    }
+
+    .tag-dictionary-japanese {
+        grid-column: 1;
+        font-size: 13px;
+    }
+
+    .tag-dictionary-info {
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
+}
+
+/* --------------------------------------------------
+   17. 共通ステータスバー
+-------------------------------------------------- */
+
+.app-status-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+    padding: 12px 16px;
+    border: 1px solid #414754;
+    border-radius: 0;
+    background: #1b1f27;
+    color: #cbd5e8;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.app-status-bar[hidden] {
+    display: none;
+}
+
+.app-status-bar.info {
+    border-color: #414754;
+    background: #1b1f27;
+    color: #cbd5e8;
+}
+
+.app-status-bar.success {
+    border-color: #285b43;
+    background: #1b2b23;
+    color: #7bd8a5;
+}
+
+.app-status-bar.error {
+    border-color: #754343;
+    background: #2b1c20;
+    color: #ffaaaa;
+}
+
+#appStatusMessage {
+    flex: 1;
+    min-width: 0;
+}
+
+#appStatusClose {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    opacity: 0.7;
+}
+
+#appStatusClose:hover {
+    opacity: 1;
+}
+
+/* --------------------------------------------------
+   18. Forge Neo 生成進捗
+-------------------------------------------------- */
+
+#generationProgress {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    width: 125px;
+    min-width: 125px;
+    font-size: 11px;
+    color: #aeb5c2;
+}
+
+#generationProgressText {
+    white-space: nowrap;
+    text-align: center;
+}
+
+#generationProgressTrack {
+    width: 100%;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #292e39;
+}
+
+#generationProgressBar {
+    width: 0%;
+    height: 100%;
+    border-radius: 4px;
+    background: #6b91d4;
+    transition: width 0.3s ease;
+}
+
+/* --------------------------------------------------
+   19. 生成画像プレビュー
+-------------------------------------------------- */
+
+#generationPreview {
+    display: none;
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    z-index: 2000;
+    width: 90px;
+    height: 90px;
+    padding: 4px;
+    border: 1px solid #414754;
+    border-radius: 8px;
+    background: #1b1f27;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+}
+
+#generationPreview.visible {
+    display: block;
+}
+
+#generationPreview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* 拡大表示 */
+
+#generationImageOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.8);
+    cursor: pointer;
+}
+
+#generationImageOverlay.visible {
+    display: flex;
+}
+
+#generationEnlargedImage {
+    display: block;
+    max-width: 512px;
+    max-height: 85vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 5px 25px rgba(0, 0, 0, 0.6);
+}
+
+/* --------------------------------------------------
+   20. フッター
+-------------------------------------------------- */
+
+footer {
+    margin-top: 20px;
+    color: #777f8e;
+    font-size: 11px;
+    text-align: center;
+}
+
+/* --------------------------------------------------
+   21. レスポンシブ
+-------------------------------------------------- */
+
+@media (max-width: 1200px) {
+    #generationPanel {
+        grid-template-columns: 240px minmax(0, 1fr);
+    }
+
+    #generationPanel .history-panel {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #generationPanel .editor {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    #generationPanel .translation-panel {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}
+
+@media (max-width: 760px) {
+    .page {
+        width: min(100% - 20px, 1000px);
+        padding-top: 20px;
+    }
+
+    .header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    #generationPanel {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #generationPanel .history-panel,
+    #generationPanel .editor,
+    #generationPanel .translation-panel {
+        grid-column: 1;
+        grid-row: auto;
+    }
+
+    .history-panel,
+    .translation-panel {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+    }
+
+    .history-list {
+        max-height: 220px;
+    }
+
+    .panel {
+        padding: 16px;
+    }
+
+    .select-row {
+        flex-direction: column;
+    }
+
+    .actions {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    #translateButton {
+        width: 100%;
+    }
+
+    .final-prompt-panel {
+        position: static;
+    }
+
+    .prompt-output-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 600px) {
+    .fixed-tags-panel {
+        padding: 16px;
+    }
+
+    .tag-options {
+        gap: 9px 12px;
+    }
+
+    .fixed-tags-panel select {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .view-selection {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* --------------------------------------------------
+   22. ハンバーガーメニュー
+-------------------------------------------------- */
+
+.header-menu-wrap {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 2000;
+    flex: 0 0 auto;
+}
+
+.hamburger-button {
+    width: 40px;
+    height: 40px;
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    border: 1px solid #414754;
+    border-radius: 8px;
+    background: #292e39;
+}
+
+.hamburger-button span {
+    display: block;
+    width: 20px;
+    height: 2px;
+    border-radius: 2px;
+    background: #e8eaf0;
+}
+
+.hamburger-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: auto;
+    z-index: 1500;
+    width: 220px;
+    padding: 6px;
+    border: 1px solid #414754;
+    border-radius: 8px;
+    background: #1b1f27;
+    box-shadow: 0 5px 18px rgba(0, 0, 0, 0.4);
+}
+
+.hamburger-menu[hidden] {
+    display: none;
+}
+
+.hamburger-menu button {
+    width: 100%;
+    padding: 11px 12px;
+    border: none;
+    background: transparent;
+    text-align: left;
+}
+
+.hamburger-menu button:hover {
+    background: #343c4d;
+}
+
+/* --------------------------------------------------
+   23. タグ辞書構築モーダル
+-------------------------------------------------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.72);
+}
+
+.modal-overlay[hidden] {
+    display: none;
+}
+
+.modal-dialog {
+    width: min(100%, 480px);
+    padding: 22px;
+    border: 1px solid #414754;
+    border-radius: 12px;
+    background: #1b1f27;
+    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
+}
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.modal-close {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #aeb5c2;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.tag-build-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid #343944;
+    border-radius: 7px;
+    background: #11141a;
+    font-size: 13px;
+}
+
+.tag-build-file span {
+    color: #aeb5c2;
+}
+
+.tag-build-file strong {
+    color: #cbd5e8;
+    font-weight: 600;
+    text-align: right;
+}
+
+.tag-build-message {
+    min-height: 42px;
+    margin: 16px 0 10px;
+    color: #aeb5c2;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tag-build-message.success {
+    color: #7bd8a5;
+}
+
+.tag-build-message.error {
+    color: #ffaaaa;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+/* タグ辞書構築プログレスバー */
+
+.tag-build-progress {
+    margin-top: 18px;
+}
+
+.tag-build-progress[hidden] {
+    display: none;
+}
+
+.tag-build-progress-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    color: #aeb5c2;
+    font-size: 12px;
+}
+
+.tag-build-progress-info strong {
+    color: #e8eaf0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.tag-build-progress-track {
+    width: 100%;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: #11141a;
+    border: 1px solid #343944;
+}
+
+.tag-build-progress-bar {
+    width: 0;
+    height: 100%;
+    border-radius: 6px;
+    background: #6b91d4;
+    transition: width 0.2s ease;
+}
+
+.tag-build-progress p {
+    margin: 7px 0 0;
+    color: #9299a7;
+    font-size: 12px;
+}

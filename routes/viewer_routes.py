@@ -1,0 +1,638 @@
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+import re
+import sqlite3
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    jsonify,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+
+from PIL import Image, ImageOps
+
+
+viewer_bp = Blueprint(
+    "viewer",
+    __name__,
+    url_prefix="/viewer"
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE_DIR = ROOT / "cache"
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+ALLOWED = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+# NSFWキーワード
+NSFW_KEYWORDS_PATH = ROOT / "static" / "data" / "nsfw_keywords.json"
+with NSFW_KEYWORDS_PATH.open("r", encoding="utf-8") as f:
+    NSFW_KEYWORDS = set(json.load(f))
+
+
+# 永続メタデータキャッシュ
+METADATA_DB = CACHE_DIR / "viewer_metadata.sqlite3"
+
+
+def get_metadata_db():
+    db = sqlite3.connect(METADATA_DB, timeout=30)
+
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS image_metadata (
+            path TEXT PRIMARY KEY,
+            mtime_ns INTEGER NOT NULL,
+            file_size INTEGER NOT NULL,
+            seed TEXT,
+            nsfw INTEGER NOT NULL
+        )
+    """)
+
+    return db
+
+
+def get_config():
+    return current_app.config["APP_CONFIG"]
+
+
+def get_output_dir() -> Path | None:
+    configured = get_config().get("viewer_output_dir", "")
+
+    if not configured:
+        return None
+
+    path = Path(configured).expanduser().resolve()
+
+    if not path.is_dir():
+        return None
+
+    return path
+
+
+def safe_file(rel: str) -> Path:
+    output_dir = get_output_dir()
+
+    if output_dir is None:
+        abort(404)
+
+    candidate = (output_dir / rel).resolve()
+
+    try:
+        candidate.relative_to(output_dir)
+    except ValueError:
+        abort(404)
+
+    if not candidate.is_file():
+        abort(404)
+
+    if candidate.suffix.lower() not in ALLOWED:
+        abort(404)
+
+    return candidate
+
+
+def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
+    """
+    SQLiteキャッシュを使用してSeedとNSFW判定を取得する。
+    更新日時とファイルサイズが一致すれば解析を省略する。
+    """
+
+    if path.suffix.lower() != ".png":
+        return None, False
+
+    cache_key = str(path.resolve())
+    mtime_ns = stat.st_mtime_ns
+    file_size = stat.st_size
+
+    cached = cache.get(cache_key)
+
+    if cached:
+        cached_mtime, cached_size, seed, nsfw = cached
+
+        if cached_mtime == mtime_ns and cached_size == file_size:
+            return seed, nsfw
+
+    seed = None
+    nsfw = False
+
+    try:
+        with Image.open(path) as image:
+            prompt_data = image.info.get("prompt")
+
+        if prompt_data:
+            workflow = json.loads(prompt_data)
+
+            if isinstance(workflow, dict):
+                seeds = []
+                negative_nodes = set()
+                texts = []
+
+                for node_id, node in workflow.items():
+                    if not isinstance(node, dict):
+                        continue
+
+                    inputs = node.get("inputs", {})
+
+                    if not isinstance(inputs, dict):
+                        continue
+
+                    if "seed" in inputs:
+                        seeds.append(inputs["seed"])
+
+                    for key, value in inputs.items():
+                        if key.lower() == "negative":
+                            if (
+                                isinstance(value, list)
+                                and value
+                                and isinstance(value[0], str)
+                            ):
+                                negative_nodes.add(value[0])
+
+                if len(seeds) == 1:
+                    seed = seeds[0]
+
+                for node_id, node in workflow.items():
+                    if node_id in negative_nodes:
+                        continue
+
+                    if not isinstance(node, dict):
+                        continue
+
+                    inputs = node.get("inputs", {})
+
+                    if not isinstance(inputs, dict):
+                        continue
+
+                    for key, value in inputs.items():
+                        if key.lower() == "text" and isinstance(value, str):
+                            texts.append(value)
+
+                        if "lora" in key.lower() and isinstance(value, str):
+                            texts.append(value)
+
+                combined_text = " ".join(texts).lower()
+
+                for keyword in NSFW_KEYWORDS:
+                    keyword = keyword.lower()
+
+                    if keyword.isascii() and keyword.replace(" ", "").isalnum():
+                        pattern = (
+                            r"(?<![a-z0-9])"
+                            + re.escape(keyword)
+                            + r"(?![a-z0-9])"
+                        )
+
+                        if re.search(pattern, combined_text):
+                            nsfw = True
+                            break
+
+                    elif keyword in combined_text:
+                        nsfw = True
+                        break
+
+    except Exception:
+        pass
+
+    cache[cache_key] = (
+        mtime_ns,
+        file_size,
+        seed,
+        nsfw
+    )
+
+    updates.append((
+        cache_key,
+        mtime_ns,
+        file_size,
+        None if seed is None else str(seed),
+        int(nsfw)
+    ))
+
+    return seed, nsfw
+
+
+def image_items():
+    output_dir = get_output_dir()
+
+    if output_dir is None:
+        return []
+
+    items = []
+    updates = []
+
+    db = get_metadata_db()
+
+    try:
+        rows = db.execute("""
+            SELECT path, mtime_ns, file_size, seed, nsfw
+            FROM image_metadata
+        """).fetchall()
+
+        metadata_cache = {
+            row[0]: (
+                row[1],
+                row[2],
+                json.loads(row[3]) if row[3] is not None else None,
+                bool(row[4])
+            )
+            for row in rows
+        }
+
+        for path in output_dir.rglob("*"):
+            if not path.is_file():
+                continue
+
+            if path.suffix.lower() not in ALLOWED:
+                continue
+
+            try:
+                rel = path.relative_to(output_dir).as_posix()
+                stat = path.stat()
+
+                seed, nsfw = get_image_metadata(
+                    path,
+                    stat,
+                    metadata_cache,
+                    updates
+                )
+
+                items.append({
+                    "path": rel,
+                    "name": path.name,
+                    "size": stat.st_size,
+                    "modified": stat.st_mtime,
+                    "seed": seed,
+                    "nsfw": nsfw,
+                    "url": url_for(
+                        "viewer.original",
+                        rel=rel
+                    ),
+                    "thumb": url_for(
+                        "viewer.thumbnail",
+                        rel=rel
+                    ),
+                })
+
+            except (OSError, ValueError):
+                continue
+
+        if updates:
+            db.executemany("""
+                INSERT INTO image_metadata (
+                    path,
+                    mtime_ns,
+                    file_size,
+                    seed,
+                    nsfw
+                )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    mtime_ns = excluded.mtime_ns,
+                    file_size = excluded.file_size,
+                    seed = excluded.seed,
+                    nsfw = excluded.nsfw
+            """, [
+                (
+                    path,
+                    mtime,
+                    size,
+                    json.dumps(seed, ensure_ascii=False),
+                    nsfw
+                )
+                for path, mtime, size, seed, nsfw in updates
+            ])
+
+            db.commit()
+
+    finally:
+        db.close()
+
+    return items
+
+
+def select_folder() -> str:
+    """
+    エクスプローラー形式のフォルダ選択ダイアログを開く。
+    """
+
+    script = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+Add-Type -AssemblyName System.Windows.Forms
+
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+
+$dialog.Title = "画像フォルダを選択してください"
+$dialog.Filter = "Folders|*.folder"
+$dialog.ValidateNames = $false
+$dialog.CheckFileExists = $false
+$dialog.CheckPathExists = $true
+$dialog.Multiselect = $false
+$dialog.AutoUpgradeEnabled = $true
+$dialog.FileName = "フォルダを選択"
+
+try {
+    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        $path = [System.IO.Path]::GetDirectoryName($dialog.FileName)
+
+        if ([System.IO.Directory]::Exists($path)) {
+            [Console]::Write($path)
+        }
+    }
+}
+finally {
+    $dialog.Dispose()
+}
+"""
+
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-STA",
+            "-Command",
+            script
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            result.stderr.strip() or "フォルダ選択に失敗しました。"
+        )
+
+    return result.stdout.strip()
+
+
+@viewer_bp.get("/")
+def index():
+    return render_template("viewer.html")
+
+
+@viewer_bp.get("/api/images")
+def api_images():
+    items = image_items()
+    items.sort(
+        key=lambda item: item["modified"],
+        reverse=True
+    )
+
+    return jsonify(
+        items=items,
+        folder=str(get_output_dir() or "")
+    )
+
+
+@viewer_bp.post("/api/select-folder")
+def api_select_folder():
+    try:
+        selected = select_folder()
+
+        if not selected:
+            return jsonify({
+                "cancelled": True
+            })
+
+        folder = Path(selected).expanduser().resolve()
+
+        if not folder.is_dir():
+            return jsonify({
+                "error": "選択されたフォルダが存在しません。"
+            }), 400
+
+        config = get_config()
+        config["viewer_output_dir"] = str(folder)
+
+        current_app.config["SAVE_APP_CONFIG"]()
+
+        return jsonify({
+            "success": True,
+            "folder": str(folder)
+        })
+
+    except subprocess.TimeoutExpired:
+        return jsonify({
+            "error": "フォルダ選択がタイムアウトしました。"
+        }), 500
+
+    except Exception as exc:
+        return jsonify({
+            "error": str(exc)
+        }), 500
+
+@viewer_bp.get("/api/metadata")
+@viewer_bp.get("/api/metadata")
+def api_metadata():
+    rel = request.args.get("path", "")
+
+    if not rel:
+        return jsonify({
+            "error": "画像パスが指定されていません。"
+        }), 400
+
+    path = safe_file(rel)
+
+    result = {
+        "seed": None,
+        "model": None,
+        "loras": [],
+        "positive_prompt": "",
+        "negative_prompt": "",
+        "steps": None,
+        "sampler": None,
+        "schedule_type": None,
+        "cfg_scale": None,
+        "shift": None,
+        "size": None,
+        "model_hash": None,
+        "module_1": None,
+        "module_2": None,
+        "rng": None,
+        "beta_schedule_alpha": None,
+        "beta_schedule_beta": None,
+        "version": None
+    }
+
+    if path.suffix.lower() != ".png":
+        return jsonify(result)
+
+    try:
+        with Image.open(path) as image:
+            parameters = image.info.get("parameters", "")
+
+        if not parameters:
+            return jsonify(result)
+
+        # Negative Promptと生成パラメータを分離
+        negative_match = re.search(
+            r"(?m)^Negative prompt:\s*",
+            parameters
+        )
+
+        steps_match = re.search(
+            r"(?m)^Steps:\s*",
+            parameters
+        )
+
+        if negative_match:
+            result["positive_prompt"] = parameters[
+                :negative_match.start()
+            ].strip()
+
+            if steps_match:
+                result["negative_prompt"] = parameters[
+                    negative_match.end():steps_match.start()
+                ].strip()
+            else:
+                result["negative_prompt"] = parameters[
+                    negative_match.end():
+                ].strip()
+
+        elif steps_match:
+            result["positive_prompt"] = parameters[
+                :steps_match.start()
+            ].strip()
+
+        else:
+            result["positive_prompt"] = parameters.strip()
+
+        # 生成パラメータ
+        if steps_match:
+            settings = parameters[steps_match.start():].strip()
+
+            for item in re.split(
+                r",\s*(?=[^,]+:\s*)",
+                settings
+            ):
+                if ": " not in item:
+                    continue
+
+                key, value = item.split(": ", 1)
+                key = key.strip()
+                value = value.strip()
+
+                key_mapping = {
+                    "Steps": "steps",
+                    "Sampler": "sampler",
+                    "Schedule type": "schedule_type",
+                    "CFG scale": "cfg_scale",
+                    "Shift": "shift",
+                    "Seed": "seed",
+                    "Size": "size",
+                    "Model": "model",
+                    "Model hash": "model_hash",
+                    "Module 1": "module_1",
+                    "Module 2": "module_2",
+                    "RNG": "rng",
+                    "Beta schedule alpha": "beta_schedule_alpha",
+                    "Beta schedule beta": "beta_schedule_beta",
+                    "Version": "version"
+                }
+
+                field = key_mapping.get(key)
+
+                if field:
+                    result[field] = value
+
+    except Exception as exc:
+        current_app.logger.exception(
+            "画像メタデータ取得失敗: %s",
+            path
+        )
+
+        return jsonify({
+            "error": str(exc)
+        }), 500
+
+    return jsonify(result)
+
+@viewer_bp.get("/image/<path:rel>")
+def original(rel):
+    return send_file(
+        safe_file(rel),
+        conditional=True
+    )
+
+
+@viewer_bp.get("/thumb/<path:rel>")
+def thumbnail(rel):
+    src = safe_file(rel)
+
+    stat = src.stat()
+
+    key = hashlib.sha256(
+        (
+            str(src)
+            + str(stat.st_mtime_ns)
+        ).encode("utf-8")
+    ).hexdigest() + ".jpg"
+
+    dest = CACHE_DIR / key
+
+    if not dest.exists():
+        try:
+            with Image.open(src) as image:
+                image = ImageOps.exif_transpose(image)
+
+                if image.mode not in ("RGB", "L"):
+                    if "A" in image.getbands():
+                        background = Image.new(
+                            "RGB",
+                            image.size,
+                            "white"
+                        )
+                        background.paste(
+                            image,
+                            mask=image.getchannel("A")
+                        )
+                        image = background
+                    else:
+                        image = image.convert("RGB")
+
+                image.thumbnail((420, 420))
+
+                image.convert("RGB").save(
+                    dest,
+                    "JPEG",
+                    quality=82,
+                    optimize=True
+                )
+
+        except Exception:
+            abort(415)
+
+    return send_file(
+        dest,
+        mimetype="image/jpeg",
+        conditional=True
+    )
+
+
+@viewer_bp.post("/api/delete")
+def delete_image():
+    data = request.get_json(silent=True) or {}
+    rel = data.get("path", "")
+
+    if not isinstance(rel, str) or not rel:
+        return jsonify({
+            "error": "画像パスが正しくありません。"
+        }), 400
+
+    target = safe_file(rel)
+    target.unlink()
+
+    return jsonify(ok=True)

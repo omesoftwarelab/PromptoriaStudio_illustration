@@ -1,0 +1,921 @@
+from __future__ import annotations
+
+import json
+import re
+import threading
+import sys
+import requests
+import sqlite3
+
+from pathlib import Path
+from typing import Any
+from waitress import serve
+from contextlib import closing
+from flask import Flask, jsonify, render_template, request
+
+from routes.viewer_routes import viewer_bp
+from routes.image_routes import image_bp
+from routes.project_routes import project_bp
+from routes.editor_routes import editor_bp
+from routes.translation_routes import translation_bp
+from routes.lora_routes import lora_bp
+
+
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = BASE_DIR / "config.json"
+TAG_DICTIONARY_PATH = BASE_DIR / "usr-data" / "tags" / "tags.json"
+TAG_DICTIONARY_PROCESSED_PATH = BASE_DIR / "usr-data" / "tags" / "tags_processed.json"
+NSFW_KEYWORDS_PATH = BASE_DIR / "static" / "data" / "nsfw_keywords.json"
+
+DEFAULT_CONFIG = {
+    "forge_server_url": "http://127.0.0.1:7860",
+    "forge_request_timeout_seconds": 1800,
+    "llama_server_url": "http://127.0.0.1:8080",
+    "api_key": "",
+    "model": "local-model",
+    "port": 5000,
+    "request_timeout_seconds": 1800,
+    "temperature": 0.2,
+    "top_p": 0.9,
+    "max_tokens": 1024,
+    "viewer_output_dir": ""
+}
+
+
+# タグ辞書構築状態
+TAG_BUILD_LOCK = threading.Lock()
+TAG_BUILD_STATUS_LOCK = threading.Lock()
+
+TAG_BUILD_STATUS = {
+    "running": False,
+    "completed": False,
+    "total": 0,
+    "processed": 0,
+    "nsfw_count": 0,
+    "progress": 0,
+    "stage": "待機中",
+    "error": ""
+}
+
+app = Flask(__name__)
+
+
+def load_config() -> dict[str, Any]:
+    if not CONFIG_PATH.exists():
+        CONFIG_PATH.write_text(
+            json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+
+    try:
+        user_config = json.loads(
+            CONFIG_PATH.read_text(encoding="utf-8")
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"config.jsonを読み込めません: {exc}"
+        ) from exc
+
+    config = DEFAULT_CONFIG.copy()
+    config.update(user_config)
+    return config
+
+
+CONFIG = load_config()
+
+
+def save_config() -> None:
+    temp_path = CONFIG_PATH.with_suffix(".tmp")
+
+    temp_path.write_text(
+        json.dumps(CONFIG, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+    temp_path.replace(CONFIG_PATH)
+
+
+app.config["APP_CONFIG"] = CONFIG
+app.config["SAVE_APP_CONFIG"] = save_config
+
+app.register_blueprint(translation_bp)
+app.register_blueprint(lora_bp)
+app.register_blueprint(viewer_bp)
+
+# ImageEditor
+IMAGE_EDITOR_PROJECT_DIR = BASE_DIR / "usr-data" / "projects"
+IMAGE_EDITOR_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+
+app.config["PROJECT_DIR"] = IMAGE_EDITOR_PROJECT_DIR
+
+app.register_blueprint(image_bp, url_prefix="/api/image")
+app.register_blueprint(project_bp, url_prefix="/api/project")
+app.register_blueprint(editor_bp, url_prefix="/image-editor")
+
+
+# --------------------------------------------------
+# 履歴データベース
+# --------------------------------------------------
+
+HISTORY_DB = BASE_DIR /  "usr-data" / "history.db"
+
+
+def get_history_db():
+    conn = sqlite3.connect(HISTORY_DB, timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def get_now():
+    return __import__("datetime").datetime.now().astimezone().isoformat(
+        timespec="seconds"
+    )
+
+
+def make_history_title(title: str) -> str:
+    title = " ".join(title.split())
+    return title[:60] if title else "無題"
+
+
+def init_history_db():
+    with closing(get_history_db()) as conn:
+        with conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    settings_json TEXT NOT NULL,
+                    model TEXT NOT NULL
+                )
+            """)
+
+
+init_history_db()
+
+
+@app.get("/")
+def index():
+
+
+    return render_template(
+        "index.html",
+        selected_model="anima"
+    )
+
+
+@app.get("/api/status")
+def api_status():
+
+    base = CONFIG["llama_server_url"].rstrip("/")
+
+    try:
+        response = requests.get(
+            f"{base}/health",
+            timeout=3
+        )
+
+        llama_ok = response.ok
+        detail = response.text[:200]
+
+    except requests.RequestException as exc:
+        llama_ok = False
+        detail = str(exc)
+
+    return jsonify({
+        "llama_server": "online" if llama_ok else "offline",
+        "detail": detail
+    })
+
+
+# --------------------------------------------------
+# タグ辞書 API
+# --------------------------------------------------
+
+def is_nsfw_tag(tag: dict, keywords: list[str]) -> bool:
+    texts = [
+        str(tag.get("t") or ""),
+        str(tag.get("ja") or ""),
+    ]
+
+    aliases = tag.get("a", [])
+    if isinstance(aliases, list):
+        texts.extend(str(alias) for alias in aliases)
+
+    for text in texts:
+        text = text.lower()
+
+        for keyword in keywords:
+            keyword = keyword.lower()
+
+            if not keyword:
+                continue
+
+            if (
+                keyword.isascii()
+                and re.fullmatch(r"[a-z0-9 ]+", keyword)
+            ):
+                pattern = (
+                    r"(?<![a-z0-9])"
+                    + re.escape(keyword)
+                    + r"(?![a-z0-9])"
+                )
+
+                if re.search(pattern, text, re.IGNORECASE):
+                    return True
+
+            elif keyword in text:
+                return True
+
+    return False
+
+
+@app.get("/api/tag-dictionary/status")
+def tag_dictionary_status():
+    return jsonify({
+        "source_available": TAG_DICTIONARY_PATH.is_file(),
+        "processed_available": TAG_DICTIONARY_PROCESSED_PATH.is_file()
+    })
+
+
+def update_tag_build_status(**kwargs):
+    with TAG_BUILD_STATUS_LOCK:
+        TAG_BUILD_STATUS.update(kwargs)
+
+
+def build_tag_dictionary_worker():
+    try:
+        update_tag_build_status(
+            stage="元データ読み込み中",
+            progress=0,
+            processed=0,
+            total=0,
+            nsfw_count=0,
+            error=""
+        )
+
+        with TAG_DICTIONARY_PATH.open("r", encoding="utf-8") as f:
+            tags = json.load(f)
+
+        with NSFW_KEYWORDS_PATH.open("r", encoding="utf-8") as f:
+            keywords = json.load(f)
+
+        if not isinstance(tags, list):
+            raise ValueError("tags.jsonの形式が正しくありません。")
+
+        if not isinstance(keywords, list):
+            raise ValueError("nsfw_keywords.jsonの形式が正しくありません。")
+
+        if not all(isinstance(tag, dict) for tag in tags):
+            raise ValueError("タグデータに不正な項目があります。")
+
+        if not all(isinstance(keyword, str) for keyword in keywords):
+            raise ValueError("NSFWキーワードに不正な項目があります。")
+
+        total = len(tags)
+        nsfw_count = 0
+
+        update_tag_build_status(
+            total=total,
+            processed=0,
+            progress=0,
+            stage="処理中"
+        )
+
+        for index, tag in enumerate(tags, start=1):
+            tag["is_nsfw"] = is_nsfw_tag(tag, keywords)
+
+            if tag["is_nsfw"]:
+                nsfw_count += 1
+
+            # 100件ごと、または最後のタグで進捗を更新
+            if index % 100 == 0 or index == total:
+                progress = (
+                    int(index / total * 100)
+                    if total > 0 else 100
+                )
+
+                update_tag_build_status(
+                    processed=index,
+                    total=total,
+                    nsfw_count=nsfw_count,
+                    progress=progress
+                )
+
+        update_tag_build_status(
+            stage="ファイル保存中",
+            progress=99
+        )
+
+        TAG_DICTIONARY_PROCESSED_PATH.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        temp_path = TAG_DICTIONARY_PROCESSED_PATH.with_suffix(".tmp")
+
+        temp_path.write_text(
+            json.dumps(tags, ensure_ascii=False),
+            encoding="utf-8"
+        )
+
+        temp_path.replace(TAG_DICTIONARY_PROCESSED_PATH)
+
+        update_tag_build_status(
+            running=False,
+            completed=True,
+            processed=total,
+            total=total,
+            nsfw_count=nsfw_count,
+            progress=100,
+            stage="構築完了"
+        )
+
+    except Exception as exc:
+        update_tag_build_status(
+            running=False,
+            completed=False,
+            stage="エラー",
+            error=str(exc)
+        )
+
+    finally:
+        TAG_BUILD_LOCK.release()
+
+@app.post("/api/tag-dictionary/build")
+def build_tag_dictionary():
+    if not TAG_DICTIONARY_PATH.is_file():
+        return jsonify({
+            "error": "usr-data/tags/にtags.jsonを入れてください。"
+        }), 404
+
+    data = request.get_json(silent=True) or {}
+    overwrite = data.get("overwrite", False)
+
+    if not isinstance(overwrite, bool):
+        return jsonify({
+            "error": "上書き指定の形式が正しくありません。"
+        }), 400
+
+    if TAG_DICTIONARY_PROCESSED_PATH.exists() and not overwrite:
+        return jsonify({
+            "error": "処理済みファイルがすでに存在します。",
+            "overwrite_required": True
+        }), 409
+
+    if not TAG_BUILD_LOCK.acquire(blocking=False):
+        return jsonify({
+            "error": "タグ辞書はすでに構築中です。"
+        }), 409
+
+    update_tag_build_status(
+        running=True,
+        completed=False,
+        total=0,
+        processed=0,
+        nsfw_count=0,
+        progress=0,
+        stage="開始準備中",
+        error=""
+    )
+
+    worker = threading.Thread(
+        target=build_tag_dictionary_worker,
+        daemon=True
+    )
+    worker.start()
+
+    return jsonify({
+        "success": True,
+        "message": "構築を開始しました。"
+    }), 202
+
+
+@app.get("/api/tag-dictionary/progress")
+def tag_dictionary_progress():
+    with TAG_BUILD_STATUS_LOCK:
+        return jsonify(TAG_BUILD_STATUS.copy())
+
+@app.get("/api/tag-dictionary")
+def get_tag_dictionary():
+    if not TAG_DICTIONARY_PROCESSED_PATH.is_file():
+        return jsonify({
+            "error": "処理済みタグ辞書がありません。先にデータを構築してください。"
+        }), 404
+
+    try:
+        with TAG_DICTIONARY_PROCESSED_PATH.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        if not isinstance(data, list):
+            raise ValueError("処理済みタグ辞書の形式が正しくありません。")
+
+        return jsonify(data)
+
+    except (json.JSONDecodeError, OSError, ValueError) as exc:
+        return jsonify({"error": str(exc)}), 500
+
+# --------------------------------------------------
+# Forge Neo API
+# --------------------------------------------------
+
+FORGE_GENERATION_LOCK = threading.Lock()
+
+
+def get_forge_base_url() -> str:
+    return CONFIG["forge_server_url"].rstrip("/")
+
+
+def get_forge_progress() -> dict[str, Any]:
+    response = requests.get(
+        f"{get_forge_base_url()}/sdapi/v1/progress",
+        params={"skip_current_image": "true"},
+        timeout=5
+    )
+
+    response.raise_for_status()
+
+    data = response.json()
+    state = data.get("state", {})
+
+    job_count = int(state.get("job_count") or 0)
+    job = str(state.get("job") or "")
+
+    return {
+        "busy": job_count > 0 or bool(job),
+        "progress": data.get("progress", 0),
+        "job": job,
+        "job_count": job_count,
+        "sampling_step": state.get("sampling_step", 0),
+        "sampling_steps": state.get("sampling_steps", 0)
+    }
+
+
+@app.get("/api/forge/status")
+def api_forge_status():
+
+    try:
+        status = get_forge_progress()
+
+        return jsonify({
+            "online": True,
+            **status
+        })
+
+    except requests.RequestException as exc:
+        return jsonify({
+            "online": False,
+            "busy": False,
+            "error": str(exc)
+        }), 503
+
+@app.get("/api/forge/loras")
+def api_forge_loras():
+
+    try:
+        response = requests.get(
+            f"{get_forge_base_url()}/sdapi/v1/loras",
+            timeout=30
+        )
+
+        response.raise_for_status()
+        loras = response.json()
+
+        if not isinstance(loras, list):
+            raise ValueError("LoRA一覧の形式が正しくありません。")
+
+        return jsonify(loras)
+
+    except (requests.RequestException, ValueError) as exc:
+        return jsonify({
+            "error": f"LoRA一覧を取得できません。\n{exc}"
+        }), 502
+
+
+@app.post("/api/forge/loras/refresh")
+def api_forge_loras_refresh():
+
+    try:
+        response = requests.post(
+            f"{get_forge_base_url()}/sdapi/v1/refresh-loras",
+            timeout=120
+        )
+
+        response.raise_for_status()
+
+        return jsonify({
+            "success": True
+        })
+
+    except requests.RequestException as exc:
+        return jsonify({
+            "error": f"LoRA一覧の更新に失敗しました。\n{exc}"
+        }), 502
+    
+
+@app.post("/api/forge/generate")
+def api_forge_generate():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "リクエストの形式が正しくありません。"
+        }), 400
+
+    prompt = data.get("prompt")
+    negative_prompt = data.get("negative_prompt", "")
+
+    if not isinstance(prompt, str) or not prompt.strip():
+        return jsonify({
+            "error": "ポジティブプロンプトが空です。"
+        }), 400
+
+    if not isinstance(negative_prompt, str):
+        return jsonify({
+            "error": "ネガティブプロンプトの形式が正しくありません。"
+        }), 400
+
+    try:
+        width = int(data.get("width"))
+        height = int(data.get("height"))
+        steps = int(data.get("steps", 30))
+        seed = int(data.get("seed", -1))
+
+        if not (64 <= width <= 4096 and 64 <= height <= 4096):
+            raise ValueError()
+
+        if width % 8 != 0 or height % 8 != 0:
+            raise ValueError()
+
+        if not 1 <= steps <= 150:
+            raise ValueError()
+
+        if seed < -1 or seed > 4294967295:
+            raise ValueError()
+
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "画像サイズまたはシード値が正しくありません。"
+        }), 400
+
+    if not FORGE_GENERATION_LOCK.acquire(blocking=False):
+        return jsonify({
+            "error": "別の生成要求が実行中です。"
+        }), 409
+
+    try:
+        # Forge Neoがアイドル状態か確認
+        try:
+            status = get_forge_progress()
+        except requests.RequestException as exc:
+            return jsonify({
+                "error": f"Forge Neoに接続できません。\n{exc}"
+            }), 503
+
+        if status["busy"]:
+            return jsonify({
+                "error": "Forge Neoは現在生成中です。"
+            }), 409
+
+        payload = {
+            "prompt": prompt,
+            "negative_prompt": negative_prompt,
+            "width": width,
+            "height": height,
+            "steps": steps,
+            "seed": seed,
+            "batch_size": 1,
+            "n_iter": 1,
+            "save_images": True
+        }
+
+        try:
+            response = requests.post(
+                f"{get_forge_base_url()}/sdapi/v1/txt2img",
+                json=payload,
+                timeout=(
+                    5,
+                    int(CONFIG["forge_request_timeout_seconds"])
+                )
+            )
+
+            response.raise_for_status()
+            result = response.json()
+
+        except requests.Timeout:
+            return jsonify({
+                "error": "画像生成がタイムアウトしました。"
+            }), 504
+
+        except requests.RequestException as exc:
+            return jsonify({
+                "error": f"画像生成APIでエラーが発生しました。\n{exc}"
+            }), 502
+
+        # 実際に使用されたシード値を取得
+        info = result.get("info", {})
+
+        if isinstance(info, str):
+            try:
+                info = json.loads(info)
+            except json.JSONDecodeError:
+                info = {}
+
+        seeds = info.get("all_seeds", [])
+
+        actual_seed = (
+            seeds[0]
+            if seeds
+            else info.get("seed", seed)
+        )
+
+        return jsonify({
+            "success": True,
+            "seed": actual_seed,
+            "image_count": len(result.get("images", [])),
+            "image": result["images"][0] if result.get("images") else None
+        })
+
+    finally:
+        FORGE_GENERATION_LOCK.release()
+
+
+@app.post("/api/forge/interrupt")
+def api_forge_interrupt():
+
+    try:
+        response = requests.post(
+            f"{get_forge_base_url()}/sdapi/v1/interrupt",
+            timeout=10
+        )
+
+        response.raise_for_status()
+
+        return jsonify({
+            "success": True
+        })
+
+    except requests.RequestException as exc:
+        return jsonify({
+            "error": f"中断要求に失敗しました。\n{exc}"
+        }), 502
+
+
+# --------------------------------------------------
+# 履歴API
+# --------------------------------------------------
+
+@app.get("/api/history")
+def api_history_list():
+
+    model = request.args.get("model", "anima")
+
+    with closing(get_history_db()) as conn:
+        rows = conn.execute("""
+            SELECT id, title, created_at, updated_at
+            FROM history
+            WHERE model = ?
+            ORDER BY updated_at DESC, id DESC
+        """, (model,)).fetchall()
+
+    return jsonify([
+        dict(row) for row in rows
+    ])
+
+
+
+@app.get("/api/history/<int:record_id>")
+def api_history_get(record_id):
+
+    model = request.args.get("model", "anima")
+
+    with closing(get_history_db()) as conn:
+        row = conn.execute("""
+            SELECT *
+            FROM history
+            WHERE id = ? AND model = ?
+        """, (record_id, model)).fetchone()
+
+    if row is None:
+        return jsonify({
+            "error": "指定された履歴が見つかりません。"
+        }), 404
+
+    result = dict(row)
+
+    try:
+        result["settings"] = json.loads(result["settings_json"])
+    except (json.JSONDecodeError, TypeError):
+        return jsonify({
+            "error": "履歴の設定データが壊れています。"
+        }), 500
+
+    del result["settings_json"]
+
+    return jsonify(result)
+
+
+
+@app.post("/api/history")
+def api_history_create():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "保存データの形式が正しくありません。"
+        }), 400
+
+    settings = data.get("settings")
+    model = data.get("model", "anima")
+
+    if not isinstance(settings, dict):
+        return jsonify({
+            "error": "設定データの形式が正しくありません。"
+        }), 400
+
+    if not isinstance(model, str) or not model:
+        return jsonify({
+            "error": "履歴の識別情報が正しくありません。"
+        }), 400
+
+
+    title_value = settings.get("title", "")
+    if not isinstance(title_value, str):
+        return jsonify({"error": "タイトルは文字列で指定してください"}), 400
+
+    title = make_history_title(title_value)
+
+    try:
+        settings_json = json.dumps(
+            settings,
+            ensure_ascii=False
+        )
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "設定データをJSONに変換できません。"
+        }), 400
+
+    if len(settings_json) > 100000:
+        return jsonify({
+            "error": "設定データが大きすぎます。"
+        }), 400
+
+    now = get_now()
+
+    with closing(get_history_db()) as conn:
+        with conn:
+            cursor = conn.execute("""
+                INSERT INTO history (
+                    title,
+                    created_at,
+                    updated_at,
+                    settings_json,
+                    model
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                title,
+                now,
+                now,
+                settings_json,
+                model
+            ))
+
+            record_id = cursor.lastrowid
+
+    return jsonify({
+        "id": record_id,
+        "title": title,
+        "created_at": now,
+        "updated_at": now
+    }), 201
+
+
+
+@app.put("/api/history/<int:record_id>")
+def api_history_update(record_id):
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "保存データの形式が正しくありません。"
+        }), 400
+
+    settings = data.get("settings")
+    model = data.get("model", "anima")
+
+    if not isinstance(settings, dict):
+        return jsonify({
+            "error": "設定データの形式が正しくありません。"
+        }), 400
+
+    if not isinstance(model, str) or not model:
+        return jsonify({
+            "error": "履歴の識別情報が正しくありません。"
+        }), 400
+
+    title_value = settings.get("title", "")
+    if not isinstance(title_value, str):
+        return jsonify({"error": "タイトルは文字列で指定してください"}), 400
+
+    title = make_history_title(title_value)
+
+    try:
+        settings_json = json.dumps(
+            settings,
+            ensure_ascii=False
+        )
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "設定データをJSONに変換できません。"
+        }), 400
+
+    if len(settings_json) > 100000:
+        return jsonify({
+            "error": "設定データが大きすぎます。"
+        }), 400
+
+    now = get_now()
+
+    with closing(get_history_db()) as conn:
+        with conn:
+            cursor = conn.execute("""
+                UPDATE history
+                SET title = ?,
+                    updated_at = ?,
+                    settings_json = ?
+                WHERE id = ? AND model = ?
+            """, (
+                title,
+                now,
+                settings_json,
+                record_id,
+                model
+            ))
+
+            if cursor.rowcount == 0:
+                return jsonify({
+                    "error": "指定された履歴が見つかりません。"
+                }), 404
+
+    return jsonify({
+        "id": record_id,
+        "title": title,
+        "updated_at": now
+    })
+
+
+@app.delete("/api/history/<int:record_id>")
+def api_history_delete(record_id):
+
+    model = request.args.get("model", "anima")
+
+    with closing(get_history_db()) as conn:
+        with conn:
+            cursor = conn.execute("""
+                DELETE FROM history
+                WHERE id = ? AND model = ?
+            """, (record_id, model))
+
+            if cursor.rowcount == 0:
+                return jsonify({
+                    "error": "指定された履歴が見つかりません。"
+                }), 404
+
+    return jsonify({
+        "success": True,
+        "id": record_id
+    })
+
+
+if __name__ == "__main__":
+
+    try:
+        bind_host = "127.0.0.1"
+        port = int(CONFIG["port"])
+
+        print(
+            f"Prompt Translator: http://{bind_host}:{port}"
+        )
+
+        print("ローカルホストのみで起動します。")
+
+        serve(
+            app,
+            host=bind_host,
+            port=port,
+            threads=4
+        )
+
+    except Exception as exc:
+
+        print(
+            f"起動エラー: {exc}",
+            file=sys.stderr
+        )
+
+        sys.exit(1)

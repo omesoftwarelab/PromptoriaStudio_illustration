@@ -1,0 +1,108 @@
+
+<!doctype html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>画像ビューワー</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='viewer/viewer.css') }}">
+</head>
+<body>
+
+<header class="topbar">
+    <h1>画像ビューワー</h1>
+
+    <div class="actions">
+        <span id="count">読み込み中</span>
+        <button id="nsfwToggle" type="button">#NSFW</button>
+        <button id="folderGroupToggle" type="button" aria-pressed="false">フォルダ別</button>
+
+        <select id="sort">
+            <option value="new">新しい順</option>
+            <option value="old">古い順</option>
+            <option value="name">名前順</option>
+        </select>
+
+        <button id="selectFolder">フォルダ選択</button>
+        <button id="refresh">更新</button>
+    </div>
+</header>
+
+<div class="folder-bar">
+    <span>対象フォルダ：</span>
+    <span id="folderPath">未選択</span>
+</div>
+
+<main>
+    <div id="gallery" class="gallery"></div>
+    <p id="empty" class="empty" hidden>画像がありません。</p>
+</main>
+
+<div id="viewer" class="viewer" hidden>
+    <button class="close" id="close">×</button>
+    <button class="nav prev" id="prev">‹</button>
+
+    <div class="viewer-content">
+
+        <!-- 左側：画像と操作ボタン -->
+        <div class="viewer-image-area">
+
+            <img id="large" alt="">
+
+            <div class="viewer-actions">
+                <a id="download" class="button" download>保存</a>
+                <button id="delete" class="danger">削除</button>
+            </div>
+
+        </div>
+
+        <!-- 右側：画像情報 -->
+        <div class="image-details">
+
+            <section class="detail-section">
+                <h3>ファイル情報</h3>
+
+                <div class="detail-item">
+                    <span class="detail-label">ファイル名</span>
+                    <div id="filename" class="detail-value"></div>
+                </div>
+
+                <div class="detail-item">
+                    <span class="detail-label">シード</span>
+                    <div id="imageSeed" class="detail-value"></div>
+                </div>
+
+                <div class="detail-item">
+                    <span class="detail-label">モデル</span>
+                    <div id="imageModel" class="detail-value"></div>
+                </div>
+            </section>
+
+            <section class="detail-section">
+                <h3>LoRA</h3>
+                <div id="imageLoras" class="detail-value">
+                    -
+                </div>
+            </section>
+
+            <section class="detail-section">
+                <h3>ポジティブプロンプト</h3>
+                <div id="positivePrompt" class="prompt-value"></div>
+            </section>
+
+            <section class="detail-section">
+                <h3>ネガティブプロンプト</h3>
+                <div id="negativePrompt" class="prompt-value"></div>
+            </section>
+
+        </div>
+
+    </div>
+
+    <button class="nav next" id="next">›</button>
+</div>
+
+<script src="{{ url_for('static', filename='viewer/viewer.js') }}"></script>
+</body>
+</html>

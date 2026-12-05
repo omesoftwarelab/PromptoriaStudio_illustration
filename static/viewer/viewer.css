@@ -1,0 +1,402 @@
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #111318;
+    color: #eee;
+    font: 15px system-ui, sans-serif;
+}
+
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #1b1e25;
+    border-bottom: 1px solid #333;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.topbar h1 {
+    font-size: 18px;
+    margin: 0;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+button,
+.button,
+select {
+    background: #303641;
+    color: #fff;
+    border: 1px solid #4a5260;
+    border-radius: 7px;
+    padding: 9px 12px;
+    font: inherit;
+    text-decoration: none;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+#nsfwToggle {
+    background: #242832;
+    border-color: #3b414d;
+    color: #888;
+}
+
+#nsfwToggle.active {
+    background: #596b91;
+    border-color: #8299c5;
+    color: #fff;
+}
+
+#folderGroupToggle {
+    background: #242832;
+    border-color: #3b414d;
+    color: #888;
+}
+
+#folderGroupToggle.active {
+    background: #596b91;
+    border-color: #8299c5;
+    color: #fff;
+}
+
+.secondary {
+    background: #242832;
+}
+
+.danger {
+    background: #9d3038;
+    border-color: #c14b54;
+}
+
+.folder-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: #15181e;
+    border-bottom: 1px solid #292e38;
+    color: #aaa;
+    font-size: 13px;
+    min-width: 0;
+}
+
+#folderPath {
+    color: #ddd;
+    overflow-wrap: anywhere;
+}
+
+.gallery {
+    padding: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: 10px;
+}
+
+/* フォルダ別表示 */
+.folder-group-header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin-top: 16px;
+    padding: 6px 4px;
+}
+
+.folder-group-header:first-child {
+    margin-top: 0;
+}
+
+.folder-group-header::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #4a5260;
+}
+
+.folder-group-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ddd;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.folder-group-count {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: #999;
+}
+
+
+.tile {
+    min-width: 0;
+    background: #1c2028;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #303641;
+    cursor: pointer;
+}
+
+.tile img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+    background: #0b0c0f;
+}
+
+.tile .name {
+    padding: 7px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.empty {
+    text-align: center;
+    color: #aaa;
+    padding: 40px;
+}
+
+.viewer {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .96);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 48px 12px 12px;
+}
+
+.viewer[hidden] {
+    display: none;
+}
+
+
+
+.close {
+    position: absolute;
+    right: 14px;
+    top: 8px;
+    font-size: 30px;
+    padding: 2px 12px;
+}
+
+.nav {
+    font-size: 38px;
+    padding: 8px 13px;
+    background: #292d36;
+}
+
+@media (max-width: 600px) {
+    .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .gallery {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 8px;
+    }
+
+    .folder-bar {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .viewer {
+        padding-left: 4px;
+        padding-right: 4px;
+    }
+
+    .nav {
+        font-size: 28px;
+        padding: 5px 8px;
+    }
+}
+
+
+/* =================================
+   拡大ビューアー
+================================= */
+
+.viewer-content {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+
+    width: min(1400px, 95vw);
+    height: 90vh;
+
+    margin: auto;
+    overflow: hidden;
+}
+
+/* 左側：画像 */
+
+.viewer-image-area {
+    flex: 1;
+    min-width: 0;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    gap: 12px;
+}
+
+.viewer-image-area img {
+    display: block;
+
+    max-width: 100%;
+    max-height: calc(90vh - 65px);
+
+    object-fit: contain;
+}
+
+/* 画像下のボタン */
+
+.viewer-actions {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+
+    flex-shrink: 0;
+}
+
+/* 右側：情報欄 */
+
+.image-details {
+    width: 380px;
+    min-width: 280px;
+    max-width: 40%;
+
+    height: 100%;
+    overflow-y: scroll;
+    overflow-x: hidden;
+
+    padding: 16px;
+
+    background: #181818;
+    border: 1px solid #333;
+    border-radius: 8px;
+}
+
+.detail-section {
+    margin-bottom: 22px;
+}
+
+.detail-section h3 {
+    margin: 0 0 10px;
+    padding-bottom: 7px;
+
+    font-size: 14px;
+    color: #aaa;
+
+    border-bottom: 1px solid #444;
+}
+
+.detail-item {
+    margin-bottom: 12px;
+}
+
+.detail-label {
+    display: block;
+    margin-bottom: 4px;
+
+    font-size: 12px;
+    color: #999;
+}
+
+.detail-value {
+    font-size: 13px;
+    line-height: 1.6;
+
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.prompt-value {
+    padding: 10px;
+
+    background: #222;
+    border-radius: 5px;
+
+    font-size: 12px;
+    line-height: 1.7;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* スマートフォン */
+
+@media (max-width: 768px) {
+
+    .viewer-content {
+        flex-direction: column;
+
+        width: 95vw;
+        height: 90vh;
+
+        overflow-y: auto;
+    }
+
+    .viewer-image-area {
+        flex: none;
+        min-height: 0;
+    }
+
+    .viewer-image-area img {
+        max-height: 55vh;
+    }
+
+    .image-details {
+        display: none;
+    }
+
+    .image-details {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+
+        box-sizing: border-box;
+
+        overflow: visible;
+    }
+
+}

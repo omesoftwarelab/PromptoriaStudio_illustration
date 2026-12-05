@@ -1,0 +1,66 @@
+@echo off
+chcp 65001 > nul
+setlocal
+cd /d "%~dp0"
+
+echo =========================================
+echo  PromptoriaStudio_illustration - Setup
+echo =========================================
+echo.
+
+if not exist ".venv\Scripts\python.exe" (
+    echo [1/3] Creating virtual environment...
+    py -3 -m venv .venv
+    if errorlevel 1 goto error
+) else (
+    echo [1/3] Virtual environment already exists.
+)
+
+echo.
+echo [2/3] Updating pip...
+".venv\Scripts\python.exe" -m pip install --upgrade pip
+if errorlevel 1 goto error
+
+echo.
+echo [3/3] Installing requirements...
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
+if errorlevel 1 goto error
+
+echo.
+echo =====================================
+echo Setup completed.
+echo Starting application...
+echo =====================================
+echo.
+
+".venv\Scripts\python.exe" app.py
+set "APP_EXIT_CODE=%ERRORLEVEL%"
+
+if not "%APP_EXIT_CODE%"=="0" goto app_error
+
+goto end
+
+:error
+echo.
+echo =====================================
+echo ERROR: Setup failed.
+echo Check Python installation and requirements.txt.
+echo =====================================
+pause
+exit /b 1
+
+:app_error
+echo.
+echo =====================================
+echo ERROR: Application terminated unexpectedly.
+echo Exit code: %APP_EXIT_CODE%
+echo Check the error messages above.
+echo =====================================
+pause
+exit /b %APP_EXIT_CODE%
+
+:end
+echo.
+echo Application stopped normally.
+pause
+exit /b 0

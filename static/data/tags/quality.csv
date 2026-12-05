@@ -1,0 +1,10 @@
+label,value,checked
+masterpiece,masterpiece,true
+best quality,best quality,true
+good quality,good quality,false
+normal quality,normal quality,false
+low quality,low quality,false
+worst quality,worst quality,false
+amazing quality,amazing quality,false
+very aesthetic,very aesthetic,false
+highly detailed,highly detailed,false

@@ -1,0 +1,10 @@
+label,value,checked
+正面,front view,false
+右前方斜め,front three-quarter view from the right,false
+左前方斜め,front three-quarter view from the left,false
+右側面,right side view,false
+左側面,left side view,false
+右後方斜め,rear three-quarter view from the right,false
+左後方斜め,rear three-quarter view from the left,false
+真後ろ,back view,false
+一人称視点（POV）,first-person perspective,false

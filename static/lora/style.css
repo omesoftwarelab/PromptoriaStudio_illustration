@@ -1,0 +1,32 @@
+:root{color-scheme:dark;font-family:Segoe UI,Meiryo,sans-serif;background:#111318;color:#e8eaf0}*{box-sizing:border-box}body{margin:0}header{position:sticky;top:0;z-index:5;background:#191d25;border-bottom:1px solid #414754;padding:12px max(16px,calc((100% - 1200px)/2))}h1{font-size:21px;margin:0 0 10px}h2{font-size:17px;margin:0 0 12px}main{max-width:1200px;margin:auto;padding:16px}section{background:#1b1f27;border:1px solid #343944;border-radius:8px;padding:16px;margin-bottom:16px}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}button,input,textarea,select{font:inherit;color:inherit;background:#252a33;border:1px solid #454b58;border-radius:5px;padding:8px}button{cursor:pointer}button:hover,button.active{background:#40588e}button:disabled{opacity:.5;cursor:default}textarea{width:100%;resize:vertical}label:not(.drop){display:block;margin:10px 0}label:not(.drop)>input{display:block;width:100%}#canvas{display:block;width:100%;height: min(65vh,650px);background:#101216;touch-action:none;cursor:crosshair}.entry{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid #414754}.entry img{width:140px;max-height:180px;object-fit:contain;cursor:zoom-in}.entry textarea{min-height:85px}.hint,#status{color:#aeb5c2;font-size:13px}dialog{background:#1b1f27;color:inherit;border:1px solid #454b58;border-radius:8px;max-width:90vw}dialog::backdrop{background:#000a}#projectList{width:min(450px,75vw)}#previewImage{display:block;max-width:80vw;max-height:80vh;object-fit:contain}.entry.dragging{opacity:.4}@media(max-width:600px){.entry{grid-template-columns:90px minmax(0,1fr)}.entry img{width:90px}}
+
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.section-heading h2{margin:0}
+.file-drop-section.over{border-color:#78aaff;box-shadow:inset 0 0 0 2px #78aaff;background:#24344d}
+#canvas.panning{cursor:grabbing}
+
+/* Two-column workspace */
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+header{flex:none;padding:12px max(16px,calc((100% - 1800px)/2))}
+main{width:100%;max-width:1800px;flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;overflow:hidden}
+.lora-workspace,.support-scroll{min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.support-sidebar{min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px}
+.support-tabs{display:flex;gap:8px;flex:none}.support-tab{flex:1}.support-scroll{flex:1}.support-scroll section{padding:12px}.support-scroll [hidden]{display:none!important}
+.support-scroll label.nsfw-toggle{display:flex;align-items:center;gap:8px}.support-scroll label.nsfw-toggle input{width:auto;display:inline}
+.tag-dictionary-search{display:grid;gap:8px}.tag-dictionary-search input,.tag-dictionary-search select{width:100%;min-width:0}
+.tag-dictionary-list{display:grid;gap:6px}.tag-dictionary-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;text-align:left;width:100%}.tag-dictionary-name{font-weight:600;overflow-wrap:anywhere}.tag-dictionary-japanese{grid-column:1;grid-row:2;font-size:13px;overflow-wrap:anywhere}.tag-dictionary-info{grid-column:2;grid-row:1 / 3;align-self:center;font-size:11px;color:#aeb5c2;white-space:nowrap}.tag-dictionary-item.copied{background:#365c48}
+@media(max-width:850px){body{height:auto;overflow:auto}main{display:flex;flex-direction:column;overflow:visible}.lora-workspace,.support-scroll{overflow:visible}.support-sidebar{min-height:0}}
+
+
+/* サポートタブとコンテンツの横幅を統一 */
+.support-tabs {
+    min-width: 0;
+    scrollbar-gutter: stable;
+    overflow-y: hidden;
+}
+
+.support-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    box-sizing: border-box;
+}
