@@ -435,7 +435,6 @@ def api_select_folder():
         }), 500
 
 @viewer_bp.get("/api/metadata")
-@viewer_bp.get("/api/metadata")
 def api_metadata():
     rel = request.args.get("path", "")
 
@@ -464,7 +463,9 @@ def api_metadata():
         "rng": None,
         "beta_schedule_alpha": None,
         "beta_schedule_beta": None,
-        "version": None
+        "version": None,
+        "loras": [],
+        "lora_hashes": None,
     }
 
     if path.suffix.lower() != ".png":
@@ -510,12 +511,25 @@ def api_metadata():
         else:
             result["positive_prompt"] = parameters.strip()
 
+        # 使用LoRAの抽出
+        lora_pattern = r"<lora:([^:<>]+):([^<>]+)>"
+
+        for name, weight in re.findall(
+            lora_pattern,
+            result["positive_prompt"],
+            flags=re.IGNORECASE
+        ):
+            result["loras"].append({
+                "name": name.strip(),
+                "strength": weight.strip()
+            })
+
         # 生成パラメータ
         if steps_match:
             settings = parameters[steps_match.start():].strip()
 
             for item in re.split(
-                r",\s*(?=[^,]+:\s*)",
+                r',\s*(?=(?:[^"]*"[^"]*")*[^"]*$)',
                 settings
             ):
                 if ": " not in item:
@@ -540,7 +554,8 @@ def api_metadata():
                     "RNG": "rng",
                     "Beta schedule alpha": "beta_schedule_alpha",
                     "Beta schedule beta": "beta_schedule_beta",
-                    "Version": "version"
+                    "Version": "version",
+                    "Lora hashes": "lora_hashes",
                 }
 
                 field = key_mapping.get(key)

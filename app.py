@@ -512,7 +512,49 @@ def api_forge_loras_refresh():
         return jsonify({
             "error": f"LoRA一覧の更新に失敗しました。\n{exc}"
         }), 502
-    
+
+@app.get("/api/forge/samplers")
+def api_forge_samplers():
+    try:
+        response = requests.get(
+            f"{get_forge_base_url()}/sdapi/v1/samplers",
+            timeout=10
+        )
+
+        response.raise_for_status()
+        samplers = response.json()
+
+        if not isinstance(samplers, list):
+            raise ValueError("サンプラー一覧の形式が正しくありません。")
+
+        return jsonify(samplers)
+
+    except (requests.RequestException, ValueError) as exc:
+        return jsonify({
+            "error": f"サンプラー一覧を取得できません。\n{exc}"
+        }), 502
+
+
+@app.get("/api/forge/schedulers")
+def api_forge_schedulers():
+    try:
+        response = requests.get(
+            f"{get_forge_base_url()}/sdapi/v1/schedulers",
+            timeout=10
+        )
+
+        response.raise_for_status()
+        schedulers = response.json()
+
+        if not isinstance(schedulers, list):
+            raise ValueError("スケジューラ一覧の形式が正しくありません。")
+
+        return jsonify(schedulers)
+
+    except (requests.RequestException, ValueError) as exc:
+        return jsonify({
+            "error": f"スケジューラ一覧を取得できません。\n{exc}"
+        }), 502
 
 @app.post("/api/forge/generate")
 def api_forge_generate():
@@ -526,6 +568,19 @@ def api_forge_generate():
 
     prompt = data.get("prompt")
     negative_prompt = data.get("negative_prompt", "")
+
+    sampler_name = data.get("sampler_name", "Euler")
+    scheduler = data.get("scheduler", "Normal")
+
+    if not isinstance(sampler_name, str) or not sampler_name.strip():
+        return jsonify({
+            "error": "サンプラーの指定が正しくありません。"
+        }), 400
+
+    if not isinstance(scheduler, str) or not scheduler.strip():
+        return jsonify({
+            "error": "スケジューラの指定が正しくありません。"
+        }), 400
 
     if not isinstance(prompt, str) or not prompt.strip():
         return jsonify({
@@ -586,6 +641,8 @@ def api_forge_generate():
             "height": height,
             "steps": steps,
             "seed": seed,
+            "sampler_name": sampler_name,
+            "scheduler": scheduler,
             "batch_size": 1,
             "n_iter": 1,
             "save_images": True

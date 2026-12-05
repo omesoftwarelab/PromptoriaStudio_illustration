@@ -7,6 +7,8 @@
 const FORGE_STATUS_URL = "/api/forge/status";
 const FORGE_GENERATE_URL = "/api/forge/generate";
 const FORGE_INTERRUPT_URL = "/api/forge/interrupt";
+const FORGE_SAMPLERS_URL = "/api/forge/samplers";
+const FORGE_SCHEDULERS_URL = "/api/forge/schedulers";
 
 // 約1メガピクセル。すべて8の倍数。
 const IMAGE_SIZES = {
@@ -57,13 +59,10 @@ export function initializeGeneration() {
     const positivePrompt = document.getElementById("finalPromptPreview");
     const negativePrompt = document.getElementById("NegativePrompt");
     
-
-    
-
-
-
     const sizeSelect = document.getElementById("generationSize");
     const stepsInput = document.getElementById("generationSteps");
+    const samplerSelect = document.getElementById("generationSampler");
+    const schedulerSelect = document.getElementById("generationScheduler");
 
     // Forge Neo状態表示
     const forgeStatus = document.createElement("div");
@@ -142,6 +141,9 @@ export function initializeGeneration() {
         !positivePrompt ||
         !negativePrompt ||
         !sizeSelect ||
+        !stepsInput ||
+        !samplerSelect ||
+        !schedulerSelect ||
         !seedInput ||
         !seedToggle ||
         !generateButton ||
@@ -157,6 +159,66 @@ export function initializeGeneration() {
     let interruptRequested = false;
 
     let forgeOnline = false;
+    let generationOptionsLoaded = false;
+
+    function populateSelect(select, items, defaultValue, useLabel = false) {
+        const previousValue = select.value;
+
+        const options = items.map(item => {
+            const value = useLabel
+                ? (item.label || item.name)
+                : item.name;
+
+            if (typeof value !== "string" || !value) {
+                return null;
+            }
+
+            const option = document.createElement("option");
+
+            option.value = value;
+            option.textContent = item.label || item.name;
+
+            return option;
+        }).filter(Boolean);
+
+        if (!options.length) {
+            throw new Error("選択肢を取得できませんでした。");
+        }
+
+        select.replaceChildren(...options);
+
+        const values = options.map(option => option.value);
+
+        if (values.includes(previousValue)) {
+            select.value = previousValue;
+        } else if (values.includes(defaultValue)) {
+            select.value = defaultValue;
+        } else {
+            select.selectedIndex = 0;
+        }
+    }
+
+    async function loadGenerationOptions() {
+        const [samplers, schedulers] = await Promise.all([
+            requestJson(FORGE_SAMPLERS_URL),
+            requestJson(FORGE_SCHEDULERS_URL)
+        ]);
+
+        populateSelect(
+            samplerSelect,
+            samplers,
+            "Euler"
+        );
+
+        populateSelect(
+            schedulerSelect,
+            schedulers,
+            "Normal",
+            true
+        );
+
+        generationOptionsLoaded = true;
+    }
 
     function updateGenerateButton() {
         generateButton.disabled = generating || !forgeOnline;
@@ -260,6 +322,13 @@ export function initializeGeneration() {
         const negative = negativePrompt.value.trim();
 
         const steps = Number(stepsInput.value);
+        const sampler = samplerSelect.value;
+        const scheduler = schedulerSelect.value;
+
+        if (!sampler || !scheduler) {
+            alert("サンプラーとスケジューラを指定してください。");
+            return;
+        }
 
         if (
             !Number.isInteger(steps) ||
@@ -330,7 +399,9 @@ export function initializeGeneration() {
                         width: dimensions[0],
                         height: dimensions[1],
                         steps: steps,
-                        seed: seed
+                        seed: seed,
+                        sampler_name: sampler,
+                        scheduler: scheduler
                     })
                 }
             );
@@ -444,6 +515,18 @@ export function initializeGeneration() {
             const status = await getStatus();
 
             forgeOnline = Boolean(status.online);
+
+            if (forgeOnline && !generationOptionsLoaded) {
+                try {
+                    await loadGenerationOptions();
+                } catch (error) {
+                    console.error(
+                        "生成設定一覧の取得に失敗しました:",
+                        error
+                    );
+                }
+            }
+
             updateGenerateButton();
 
             forgeStatus.textContent = forgeOnline

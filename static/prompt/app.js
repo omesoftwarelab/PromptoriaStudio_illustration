@@ -57,6 +57,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const serverStatus = document.getElementById("serverStatus");
     const generationSize = document.getElementById("generationSize");
     const generationSteps = document.getElementById("generationSteps");
+    const generationSampler = document.getElementById("generationSampler");
+    const generationScheduler = document.getElementById("generationScheduler");
 
     const inputText = document.getElementById("inputText");
     const translateButton = document.getElementById("translateButton");
@@ -141,6 +143,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             generation_size: generationSize.value,
             generation_steps: Number(generationSteps.value),
+            generation_sampler: generationSampler.value,
+            generation_scheduler: generationScheduler.value,
 
             generation_seed: Number(document.getElementById("generationSeed").value),
             seed_mode: document.getElementById("seedModeToggle").getAttribute("aria-pressed") === "true"
@@ -247,6 +251,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             generationSize.value = settings.generation_size ?? "1:1";
             generationSteps.value = settings.generation_steps ?? 30;
+            generationSampler.value = settings.generation_sampler ?? "Euler";
+            generationScheduler.value = settings.generation_scheduler ?? "Normal";
 
             const generationSeed = document.getElementById("generationSeed");
             const seedModeToggle = document.getElementById("seedModeToggle");
@@ -417,6 +423,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             generationSize.value = "1:1";
             generationSteps.value = 30;
+            generationSampler.value = "Euler";
+            generationScheduler.value = "Normal";
 
             updateFinalPromptPreviewModule(
                 finalPromptPreview,

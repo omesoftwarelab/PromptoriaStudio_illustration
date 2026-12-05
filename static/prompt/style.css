@@ -171,7 +171,11 @@ body {
     font-size: 13px;
 }
 
-.generation-controls input {
+.generation-controls #generationSteps {
+    width: 60px;
+}
+
+.generation-controls #generationSeed {
     width: 120px;
 }
 

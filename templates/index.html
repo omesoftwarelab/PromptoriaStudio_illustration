@@ -20,7 +20,7 @@
 
         <header class="header">
             <div>
-                <h1>Prompotoria Studio - illust v0.1 -</h1>
+                <h1>Prompotoria Studio - illustration v0.1 -</h1>
                 <p>Forge Neo x Anima向けのプロンプト生成を支援します</p>
             </div>
 
@@ -84,6 +84,20 @@
                     step="1"
                     aria-label="Sampling Steps"
                     title="Sampling Steps">
+
+                <!-- サンプラー -->
+                <select id="generationSampler"
+                        aria-label="サンプラー"
+                        title="Sampling method">
+                    <option value="Euler" selected>Euler</option>
+                </select>
+
+                <!-- スケジューラ -->
+                <select id="generationScheduler"
+                        aria-label="スケジューラ"
+                        title="Schedule type">
+                    <option value="Normal" selected>Normal</option>
+                </select>
 
                 <!-- シード値 -->
                 <input type="number"
