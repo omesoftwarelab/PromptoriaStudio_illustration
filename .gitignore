@@ -38,10 +38,12 @@ PIL/
 Thumbs.db
 
 # 他スクリプト
-find_unused_functions.py
-png_metadata_extractor.py
-remove_duplicate_nsfw_keywords.py
-requirements_candidate.txt
-requirements_report.txt
-structure.txt
-unused_functions_report.txt
+/ui_update_backup/
+/check_requirements.py
+/find_unused_functions.py
+/png_metadata_extractor.py
+/remove_duplicate_nsfw_keywords.py
+/requirements_candidate.txt
+/requirements_report.txt
+/structure.txt
+/unused_functions_report.txt
