@@ -1599,3 +1599,35 @@ footer {
     color: #9299a7;
     font-size: 12px;
 }
+
+
+/* --------------------------------------------------
+   24. プロンプト和訳表示
+-------------------------------------------------- */
+
+.prompt-translation-toggle {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 5px 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.prompt-translation-toggle[aria-pressed="true"] {
+    border-color: #526ba8;
+    background: #40588e;
+    color: #fff;
+}
+
+textarea.prompt-translation-preview {
+    width: 100%;
+    border-color: #526ba8;
+    background: #181e2a;
+    color: #cbd5e8;
+    cursor: default;
+}
+
+textarea.prompt-translation-preview[hidden],
+textarea.prompt-translation-source[hidden] {
+    display: none !important;
+}

@@ -21,6 +21,8 @@ import {
 } from "./modules/prompts/builder.js";
 
 import { initializeTagOptions } from "./modules/prompts/tag-options.js";
+import { initializePromptTranslation } from "./modules/prompts/prompt-translation.js";
+
 
 let loraManager = null;
 
@@ -92,6 +94,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     let serverOnline = false;
     let selectedHistoryId = null;
 
+    const promptTranslation = initializePromptTranslation({
+        fetchJson,
+        onBusyChange: updateTranslateButton
+    });
+
     // --------------------------------------------------
     // 共通処理
     // --------------------------------------------------
@@ -104,13 +111,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     function updateTranslateButton() {
         if (translateButton) {
-            translateButton.disabled = translating || !serverOnline;
+            translateButton.disabled =
+                translating ||
+                !serverOnline ||
+                promptTranslation.isBusy();
         }
     }
 
     function setBusy(busy) {
         translating = busy;
+
         translationMode.toggle.disabled = busy;
+
+        promptTranslation.setExternalBusy(busy);
+
         updateTranslateButton();
 
         if (busy) {
@@ -160,7 +174,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     // --------------------------------------------------
 
     async function translate() {
-        if (translating || !serverOnline) {
+        if (
+            translating ||
+            !serverOnline ||
+            promptTranslation.isBusy()
+        ) {
             return;
         }
 
@@ -551,6 +569,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     function handleServerStatus(online) {
         serverOnline = online;
+
+        promptTranslation.setServerOnline(online);
+
         updateTranslateButton();
     }
 
