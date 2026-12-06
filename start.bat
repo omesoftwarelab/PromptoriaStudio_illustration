@@ -1,3 +1,4 @@
+
 @echo off
 chcp 65001 > nul
 setlocal
@@ -9,23 +10,39 @@ echo =========================================
 echo.
 
 if not exist ".venv\Scripts\python.exe" (
-    echo [1/3] Creating virtual environment...
+    echo [1/4] Creating virtual environment...
     py -3 -m venv .venv
     if errorlevel 1 goto error
 ) else (
-    echo [1/3] Virtual environment already exists.
+    echo [1/4] Virtual environment already exists.
 )
 
 echo.
-echo [2/3] Updating pip...
+echo [2/4] Updating pip...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto error
 
 echo.
-echo [3/3] Installing requirements...
+echo [3/4] Installing requirements...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto error
 
+echo.
+echo [4/4] Checking FFmpeg...
+".venv\Scripts\python.exe" setup_ffmpeg.py
+if errorlevel 1 goto ffmpeg_error
+
+goto launch
+
+:ffmpeg_error
+echo.
+echo =====================================
+echo WARNING: FFmpeg setup failed.
+echo Slideshow generation may be unavailable.
+echo Starting application without FFmpeg.
+echo =====================================
+
+:launch
 echo.
 echo =====================================
 echo Setup completed.

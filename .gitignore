@@ -37,6 +37,9 @@ PIL/
 .DS_Store
 Thumbs.db
 
+# FFmpeg binaries
+/tools/ffmpeg/
+
 # 他スクリプト
 /ui_update_backup/
 /check_requirements.py

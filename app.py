@@ -19,7 +19,7 @@ from routes.project_routes import project_bp
 from routes.editor_routes import editor_bp
 from routes.translation_routes import translation_bp
 from routes.lora_routes import lora_bp
-
+from routes.slideshow_routes import slideshow_bp
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -102,6 +102,11 @@ app.register_blueprint(translation_bp)
 app.register_blueprint(lora_bp)
 app.register_blueprint(viewer_bp)
 
+app.config["SLIDESHOW_FFMPEG"] = str(
+    BASE_DIR / "tools" / "ffmpeg" / "ffmpeg.exe"
+)
+app.register_blueprint(slideshow_bp)
+
 # ImageEditor
 IMAGE_EDITOR_PROJECT_DIR = BASE_DIR / "usr-data" / "projects"
 IMAGE_EDITOR_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
@@ -111,6 +116,7 @@ app.config["PROJECT_DIR"] = IMAGE_EDITOR_PROJECT_DIR
 app.register_blueprint(image_bp, url_prefix="/api/image")
 app.register_blueprint(project_bp, url_prefix="/api/project")
 app.register_blueprint(editor_bp, url_prefix="/image-editor")
+
 
 
 # --------------------------------------------------
