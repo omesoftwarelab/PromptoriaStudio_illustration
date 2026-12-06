@@ -39,6 +39,8 @@ Thumbs.db
 
 # FFmpeg binaries
 /tools/ffmpeg/
+ffmpeg.exe
+ffprobe.exe
 
 # 他スクリプト
 /ui_update_backup/
