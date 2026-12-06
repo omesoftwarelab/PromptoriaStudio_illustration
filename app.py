@@ -20,6 +20,7 @@ from routes.editor_routes import editor_bp
 from routes.translation_routes import translation_bp
 from routes.lora_routes import lora_bp
 from routes.slideshow_routes import slideshow_bp
+from routes.animation_routes import animation_bp
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -106,6 +107,7 @@ app.config["SLIDESHOW_FFMPEG"] = str(
     BASE_DIR / "tools" / "ffmpeg" / "ffmpeg.exe"
 )
 app.register_blueprint(slideshow_bp)
+app.register_blueprint(animation_bp)
 
 # ImageEditor
 IMAGE_EDITOR_PROJECT_DIR = BASE_DIR / "usr-data" / "projects"

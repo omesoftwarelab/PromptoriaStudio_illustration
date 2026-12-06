@@ -21,13 +21,35 @@ def asset(p, name):
 @slideshow_bp.get('/')
 def index(): return render_template('slideshow.html')
 
+def video_info(path, ffmpeg):
+    # Use the configured FFmpeg, without requiring a separate FFprobe install.
+    proc = subprocess.run([ffmpeg, '-hide_banner', '-i', str(path)], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    match = re.search(r'Duration: (\d+):(\d+):(\d+(?:\.\d+)?)', proc.stderr)
+    if not match or not re.search(r'Stream .*Video:', proc.stderr):
+        raise ValueError('MP4の動画情報を取得できません。')
+    h, m, sec = map(float, match.groups())
+    duration = h*3600+m*60+sec
+    if duration <= 0: raise ValueError('動画の長さが不正です。')
+    return duration
+
 @slideshow_bp.post('/upload')
 def upload():
     p=root()/'assets'; p.mkdir(exist_ok=True); result=[]
     for f in request.files.getlist('files'):
         ext=Path(f.filename or '').suffix.lower()
-        if ext not in {'.png','.jpg','.jpeg','.webp','.bmp','.mp3','.wav','.m4a','.ogg','.flac'}: continue
-        name=uuid4().hex+ext; f.save(p/name); result.append({'id':name,'name':f.filename,'audio':ext in {'.mp3','.wav','.m4a','.ogg','.flac'}})
+        if ext not in {'.png','.jpg','.jpeg','.webp','.bmp','.mp4','.mp3','.wav','.m4a','.ogg','.flac'}: continue
+        name=uuid4().hex+ext; f.save(p/name)
+        item={'id':name,'name':f.filename,'audio':ext in {'.mp3','.wav','.m4a','.ogg','.flac'}}
+        if ext=='.mp4':
+            ffmpeg=current_app.config.get('SLIDESHOW_FFMPEG','ffmpeg')
+            thumb=p/(name+'.jpg')
+            try:
+                item.update(video=True, video_duration=video_info(p/name,ffmpeg))
+                subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-y','-i',str(p/name),'-map','0:v:0','-frames:v','1','-vf','scale=320:-2',str(thumb)],check=True,capture_output=True)
+            except Exception as e:
+                (p/name).unlink(missing_ok=True); thumb.unlink(missing_ok=True)
+                return jsonify(error=f'MP4読み込み失敗: {e}'),400
+        result.append(item)
     return jsonify(result)
 
 @slideshow_bp.get('/assets/<name>')
@@ -107,7 +129,12 @@ def run(job,p,data,ffmpeg):
             W,H=w*2,h*2
             fit=c['fit']; base=f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1' if fit=='fit' else f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1'
             if fit=='blur': base=f'split[bg][fg];[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=35[b];[fg]scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1'
-            vf=f'{base},zoompan=z=\'{z}\':x=\'{x}\':y=\'{y}\':d={n}:s={w}x{h}:fps={fps},format=yuv420p,setsar=1'
+            is_video=Path(c['id']).suffix.lower()=='.mp4'
+            if is_video:
+                start,end=c['video_start'],c['video_end']
+                prefix=f'trim=start={start}:end={end},setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration={durations[i]},trim=end_frame={n},setpts=PTS-STARTPTS'
+                base=prefix+','+base
+            vf=f'{base},zoompan=z=\'{z}\':x=\'{x}\':y=\'{y}\':d={1 if is_video else n}:s={w}x{h}:fps={fps},format=yuv420p,setsar=1'
             if angle:
                 factor = math.hypot(w,h)/min(w,h) if c['motion']=='rotation' else 1+0.35*max(w/h,h/w)*float(c.get('strength',30))/100
                 rw,rh=math.ceil(w*factor/2)*2,math.ceil(h*factor/2)*2
@@ -155,7 +182,13 @@ def render():
         for k in ('fade_in','fade_out'):
             d[k]=float(d.get(k,0)); assert 0<=d[k]<=60
         for i,c in enumerate(clips):
-            asset(p,c['id']); assert c['motion'] in MOTIONS and c['transition'] in TRANSITIONS and c['fit'] in {'fit','fill','blur'}; assert 1<=float(c['duration'])<=60; assert 0.1<=float(c['transition_duration'])<=3
+            path=asset(p,c['id']);
+            if path.suffix.lower()=='.mp4':
+                length=video_info(path,current_app.config.get('SLIDESHOW_FFMPEG','ffmpeg'))
+                start=float(c.get('video_start',0)); end=float(c.get('video_end',length))
+                if not 0<=start<end<=length+0.001 or end-start<min(length,1/30): raise ValueError('動画の開始・終了時間が不正です。')
+                c.update(video_start=start,video_end=min(end,length))
+            assert c['motion'] in MOTIONS and c['transition'] in TRANSITIONS and c['fit'] in {'fit','fill','blur'}; assert 1<=float(c['duration'])<=60; assert 0.1<=float(c['transition_duration'])<=3
             assert 0<=float(c.get('strength',30))<=100
             if 'motion_duration' in c: assert 0.1<=float(c['motion_duration'])<=3000
             else: assert 1<=float(c.get('speed',50))<=100
