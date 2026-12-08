@@ -4,12 +4,15 @@ import json
 import re
 import threading
 import sys
+import time
+import webbrowser
+from urllib.request import build_opener, ProxyHandler
 import requests
 import sqlite3
 
 from pathlib import Path
 from typing import Any
-from waitress import serve
+from waitress import create_server
 from contextlib import closing
 from flask import Flask, jsonify, render_template, request
 
@@ -34,7 +37,7 @@ DEFAULT_CONFIG = {
     "llama_server_url": "http://127.0.0.1:8080",
     "api_key": "",
     "model": "local-model",
-    "port": 5000,
+    "port": 53841,
     "request_timeout_seconds": 1800,
     "temperature": 0.2,
     "top_p": 0.9,
@@ -957,24 +960,57 @@ def api_history_delete(record_id):
     })
 
 
+@app.get("/api/startup-ready")
+def startup_ready():
+    return "ready", 200
+
+
 if __name__ == "__main__":
 
     try:
         bind_host = "127.0.0.1"
         port = int(CONFIG["port"])
+        if port == 5000:
+            port = 53841
+            CONFIG["port"] = port
+            save_config()
+        if not 1 <= port <= 65535:
+            raise ValueError("ポート番号は1～65535で指定してください。")
+
+        url = f"http://{bind_host}:{port}"
+        try:
+            server = create_server(app, host=bind_host, port=port, threads=4)
+        except OSError as exc:
+            raise RuntimeError(f"ポート {port} を使用できません。config.json の port を確認してください: {exc}") from exc
 
         print(
-            f"Promptoria Studio: http://{bind_host}:{port}"
+            f"Promptoria Studio: {url}"
         )
 
         print("ローカルホストのみで起動します。")
 
-        serve(
-            app,
-            host=bind_host,
-            port=port,
-            threads=4
-        )
+        def open_browser_when_ready():
+            opener = build_opener(ProxyHandler({}))
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                try:
+                    with opener.open(url + "/api/startup-ready", timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    pass
+                time.sleep(0.25)
+            else:
+                print(f"ブラウザを自動起動できませんでした: {url}", flush=True)
+                return
+            try:
+                if not webbrowser.open(url):
+                    print(f"ブラウザを手動で開いてください: {url}", flush=True)
+            except Exception as exc:
+                print(f"ブラウザ起動エラー: {exc}", flush=True)
+
+        threading.Thread(target=open_browser_when_ready, daemon=True).start()
+        server.run()
 
     except Exception as exc:
 
