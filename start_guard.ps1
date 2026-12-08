@@ -5,7 +5,7 @@ function Initialize-Python {
     $exe = Join-Path $homeDir 'python.exe'
     function Test-Python($path) {
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
-        & $path -I -c 'import sys, struct, venv, ensurepip, ssl; sys.exit(0 if sys.version_info[:3] == (3,13,17) and struct.calcsize("P") == 8 else 1)'
+        & $path -I -c 'import sys, struct, venv, ensurepip, ssl; sys.exit(0 if sys.version_info[:3] == (3,13,17) and struct.calcsize(chr(80)) == 8 else 1)'
         return ($LASTEXITCODE -eq 0)
     }
     if (!(Test-Python $exe)) {
