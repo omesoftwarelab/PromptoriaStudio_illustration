@@ -5,6 +5,8 @@ import hashlib
 import json
 import subprocess
 import tempfile
+import threading
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -21,6 +23,7 @@ from flask import (
 )
 
 from PIL import Image, ImageOps
+from send2trash import send2trash
 
 
 viewer_bp = Blueprint(
@@ -32,6 +35,17 @@ viewer_bp = Blueprint(
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_DIR = ROOT / "cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+THUMB_SPEC = "webp-320-q75-m2-v1"
+THUMB_MAX_AGE = 30 * 24 * 60 * 60
+THUMB_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+def thumb_key(path, stat):
+    return hashlib.sha256(json.dumps([
+        str(path.resolve()), stat.st_mtime_ns, stat.st_size, THUMB_SPEC
+    ], ensure_ascii=False).encode("utf-8")).hexdigest()
+
 
 ALLOWED = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
@@ -279,7 +293,8 @@ def image_items():
                     ),
                     "thumb": url_for(
                         "viewer.thumbnail",
-                        rel=rel
+                        rel=rel,
+                        v=thumb_key(path, stat)
                     ),
                 })
 
@@ -587,54 +602,53 @@ def original(rel):
 def thumbnail(rel):
     src = safe_file(rel)
 
-    stat = src.stat()
-
-    key = hashlib.sha256(
-        (
-            str(src)
-            + str(stat.st_mtime_ns)
-        ).encode("utf-8")
-    ).hexdigest() + ".jpg"
-
-    dest = CACHE_DIR / key
+    key = thumb_key(src, src.stat())
+    dest = CACHE_DIR / (key + ".webp")
+    versioned = request.args.get("v") == key
 
     if not dest.exists():
-        try:
-            with Image.open(src) as image:
-                image = ImageOps.exif_transpose(image)
+        lock = THUMB_LOCKS[int(key[:8], 16) % len(THUMB_LOCKS)]
+        with lock:
+            if not dest.exists():
+                temporary = None
+                try:
+                    with Image.open(src) as image:
+                        image = ImageOps.exif_transpose(image)
+                        image.thumbnail((320, 320))
+                        if "A" in image.getbands() or "transparency" in image.info:
+                            rgba = image.convert("RGBA")
+                            background = Image.new("RGB", rgba.size, "white")
+                            background.paste(rgba, mask=rgba.getchannel("A"))
+                            image = background
+                        else:
+                            image = image.convert("RGB")
 
-                if image.mode not in ("RGB", "L"):
-                    if "A" in image.getbands():
-                        background = Image.new(
-                            "RGB",
-                            image.size,
-                            "white"
-                        )
-                        background.paste(
-                            image,
-                            mask=image.getchannel("A")
-                        )
-                        image = background
-                    else:
-                        image = image.convert("RGB")
+                        with tempfile.NamedTemporaryFile(
+                            dir=CACHE_DIR, suffix=".tmp", delete=False
+                        ) as f:
+                            temporary = Path(f.name)
+                            image.save(f, "WEBP", quality=75, method=2)
 
-                image.thumbnail((420, 420))
+                    if thumb_key(src, src.stat()) != key:
+                        abort(409)
+                    os.replace(temporary, dest)
+                except (OSError, ValueError):
+                    abort(415)
+                finally:
+                    if temporary is not None:
+                        temporary.unlink(missing_ok=True)
 
-                image.convert("RGB").save(
-                    dest,
-                    "JPEG",
-                    quality=82,
-                    optimize=True
-                )
-
-        except Exception:
-            abort(415)
-
-    return send_file(
-        dest,
-        mimetype="image/jpeg",
-        conditional=True
+    response = send_file(
+        dest, mimetype="image/webp", conditional=True,
+        max_age=THUMB_MAX_AGE if versioned else 0
     )
+    response.cache_control.public = False
+    response.cache_control.private = True
+    if versioned:
+        response.cache_control.immutable = True
+    else:
+        response.cache_control.no_store = True
+    return response
 
 
 @viewer_bp.post("/api/delete")
@@ -648,6 +662,10 @@ def delete_image():
         }), 400
 
     target = safe_file(rel)
-    target.unlink()
+    try:
+        send2trash(str(target))
+    except Exception as exc:
+        current_app.logger.exception("ゴミ箱への移動失敗: %s", target)
+        return jsonify(error=f"ゴミ箱への移動に失敗しました。: {exc}"), 500
 
     return jsonify(ok=True)
