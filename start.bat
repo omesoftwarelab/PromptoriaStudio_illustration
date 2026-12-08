@@ -3,6 +3,10 @@
 chcp 65001 > nul
 setlocal
 cd /d "%~dp0"
+if /i "%~1"=="--guarded" goto guarded
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start_guard.ps1"
+exit /b %ERRORLEVEL%
+:guarded
 
 echo =========================================
 echo  PromptoriaStudio_illustration - Setup

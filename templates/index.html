@@ -20,7 +20,7 @@
 
         <header class="header">
             <div>
-                <h1>Prompotoria Studio - illustration v0.2 -</h1>
+                <h1>Prompotoria Studio - illustration v0.3 -</h1>
                 <p>Forge Neo x Anima向けのプロンプト生成を支援します</p>
             </div>
 
@@ -39,6 +39,26 @@
                 </button>
 
                 <div id="hamburgerMenu" class="hamburger-menu" hidden>
+                    <button type="button"
+                            onclick="window.open('/lora/', '_blank')">
+                        キャラLoRA用のデータ作成
+                    </button>
+
+                    <button type="button"
+                            onclick="window.open('/viewer/', 'anima_viewer')">
+                        画像ビューワー
+                    </button>
+
+                    <button type="button"
+                            onclick="window.open('/animation/', 'animation_editor')">
+                        アニメーション作成
+                    </button>
+
+                    <button type="button"
+                            onclick="window.open('/slideshow/', 'slideshow_editor')">
+                        スライドショー作成
+                    </button>
+
                     <button type="button" id="openTagBuildModal">
                         タグ辞書データを構築
                     </button>
@@ -63,11 +83,6 @@
                 スライドショー作成
             </button>
             
-            <button type="button" class="viewer-tab"
-                    onclick="window.open('/animation/', 'animation_editor')">
-                アニメーション作成
-            </button>
-
             <div class="generation-controls">
 
                 <!-- 画像サイズ -->
@@ -634,7 +649,7 @@
     </section>
 
     <footer>
-        バージョン0.2
+        バージョン0.3
     </footer>
 
 </main>
