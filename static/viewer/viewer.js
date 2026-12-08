@@ -195,7 +195,7 @@ function render() {
 
         const img = document.createElement("img");
         img.loading = "lazy";
-        img.src = item.thumb;
+        img.decoding = "async";
         img.alt = item.name;
 
         const name = document.createElement("div");
@@ -216,6 +216,18 @@ function render() {
         });
 
         gallery.append(element);
+    });
+
+    // レイアウト確定後、画面内の画像を優先して取得する。
+    const thumbnails = gallery.querySelectorAll(".tile img");
+    const viewportHeight = window.innerHeight;
+    thumbnails.forEach((img, i) => {
+        const rect = img.getBoundingClientRect();
+        if (rect.bottom > 0 && rect.top < viewportHeight) {
+            img.loading = "eager";
+            img.fetchPriority = "high";
+        }
+        img.src = visibleItems[i].thumb;
     });
 }
 
@@ -335,7 +347,7 @@ async function removeCurrent() {
     if (!item) return;
 
     if (!confirm(
-        `この画像を削除します。\n${item.path}\n\nよろしいですか？`
+        `この画像をゴミ箱に移動します。\n${item.path}\n\nよろしいですか？`
     )) {
         return;
     }
@@ -353,7 +365,7 @@ async function removeCurrent() {
 
         if (!response.ok) {
             const data = await response.json();
-            throw new Error(data.error || "削除に失敗しました。");
+            throw new Error(data.error || "ゴミ箱への移動に失敗しました。");
         }
 
         items = items.filter(
