@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import subprocess, threading, shutil, math
+from .animation_effects import Effects, validate_effects, effect_map
 
 animation_bp = Blueprint('animation', __name__, url_prefix='/animation')
 pool = ThreadPoolExecutor(max_workers=1)
@@ -20,6 +21,16 @@ def asset(p, name):
 
 @animation_bp.get('/')
 def index(): return render_template('animation.html')
+
+@animation_bp.post('/effect-map')
+def preview_effect_map():
+    from flask import Response
+    try:
+        d=request.get_json(); w,h=map(int,d['size'])
+        if not 2<=w<=32768 or not 2<=h<=32768: raise ValueError('画像サイズが不正です。')
+        m=effect_map((w,h),validate_effects(d['effects']))
+        return Response(m.tobytes(),mimetype='application/octet-stream',headers={'X-Map-Width':str(m.shape[1]),'X-Map-Height':str(m.shape[0])})
+    except (ValueError,TypeError,KeyError,OverflowError) as e: return jsonify(error=str(e)),400
 
 @animation_bp.post('/upload')
 def upload():
@@ -75,6 +86,7 @@ def run(job,p,data,ffmpeg):
             if c['fit']=='fill': return ImageOps.fit(im,(w,h),Image.Resampling.LANCZOS)
             bg=ImageOps.fit(im,(w,h)).filter(ImageFilter.GaussianBlur(18)) if c['fit']=='blur' else Image.new('RGB',(w,h))
             fg=ImageOps.contain(im,(w,h),Image.Resampling.LANCZOS); bg.paste(fg,((w-fg.width)//2,(h-fg.height)//2)); return bg
+        config=data['effects']; effects=Effects((w,h),config,picture(0)) if config['replace'] or config['drift'] else None
         def weights(t):
             t=max(0,min(frames-1,t)); k=bisect_right(ends,t); i=k%len(clips); n=counts[k]; local=t-(ends[k-1] if k else 0)
             # Blend only near the end of each clip, never shorten its duration.
@@ -106,6 +118,7 @@ def run(job,p,data,ffmpeg):
                             if v<=0: continue
                             mass+=v; im=picture(i) if im is None else Image.blend(im,picture(i),v/mass)
                         raw=im.tobytes(); last=key
+                    if effects: raw=effects.frame(im,t/fps).tobytes()
                     proc.stdin.write(raw)
                     if t%max(1,fps)==0: update(job,progress=int(99*t/frames))
                 proc.stdin.close()
@@ -120,7 +133,7 @@ def run(job,p,data,ffmpeg):
 @animation_bp.post('/render')
 def render():
     try:
-        p=root(); d=request.get_json(); clips=d['clips']; assert isinstance(clips,list) and len(clips)>=1
+        p=root(); d=request.get_json(); d['effects']=validate_effects(d.get('effects',{})); clips=d['clips']; assert isinstance(clips,list) and len(clips)>=1
         sizes={'16:9':(1920,1080),'9:16':(1080,1920),'1:1':(1080,1080),'4:3':(1440,1080),'3:4':(1080,1440),'16:9_hd':(1280,720),'9:16_hd':(720,1280),'3:2':(1620,1080),'4:5':(1080,1350),'2:3':(1080,1620)}
         ratio=d['ratio']
         if ratio in sizes: w,h=sizes[ratio]

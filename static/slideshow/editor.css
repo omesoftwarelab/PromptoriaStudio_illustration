@@ -32,3 +32,4 @@ main>aside{min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto}
 #scroll{width:100%;min-width:0;overflow-x:auto;overflow-y:hidden}
 
 #viewerStage{container-type:size}#viewerStage #still{width:min(100cqw,calc(100cqh * var(--frame-ratio, 1.7777778)));height:auto;max-width:100%;max-height:100%;background:#000}
+#zoomValue{min-width:4em;text-align:right;color:#dce6f4;font-variant-numeric:tabular-nums}#timeline .bar label{display:flex;align-items:center;gap:6px}#timeline .bar input[type=range]{min-width:60px;width:100%}
