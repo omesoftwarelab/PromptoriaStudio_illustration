@@ -52,3 +52,6 @@ ffprobe.exe
 /requirements_report.txt
 /structure.txt
 /unused_functions_report.txt
+
+# Dedicated Python runtime
+/runtime/

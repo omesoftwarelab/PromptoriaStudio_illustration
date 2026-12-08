@@ -12,7 +12,7 @@ if (!$Worker) {
 }
 function SafePath($base, $p) {
     if ($p -notmatch '^(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$' -or $p -match '(^|/)\.{1,2}(/|$)' -or $p -match '(^|/)[^/]*\.$' -or $p -match '(^|/)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|/|$)') { throw "Invalid path: $p" }
-    if ($p -notmatch '^(?:(routes|image_editor|static|templates)/|(?:app\.py|start\.bat|start_guard\.ps1|requirements\.txt|setup_ffmpeg\.py|README\.md|LICENSE|\.gitignore|ANIMATION_LICENSE_NOTES\.md|update\.bat|updater\.ps1|version\.json|update_manifest\.json)$)' -or $p -match '(^|/)(\.env(\..*)?|config\.json|__pycache__|cache|usr-data|\.venv|venv)(/|$)|\.(log|db|sqlite3|pyc)(-|$)') { throw "Protected path: $p" }
+    if ($p -notmatch '^(?:(routes|image_editor|static|templates)/|(?:app\.py|start\.bat|start_guard\.ps1|requirements\.txt|setup_ffmpeg\.py|README\.md|LICENSE|\.gitignore|ANIMATION_LICENSE_NOTES\.md|update\.bat|updater\.ps1|version\.json|update_manifest\.json)$)' -or $p -match '(^|/)(\.env(\..*)?|config\.json|__pycache__|cache|usr-data|runtime|\.venv|venv)(/|$)|\.(log|db|sqlite3|pyc)(-|$)') { throw "Protected path: $p" }
     $cur = $base
     foreach ($part in $p.Split('/')) {
         $cur = Join-Path $cur $part

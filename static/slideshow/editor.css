@@ -12,7 +12,25 @@
 #viewerToolbar button[aria-pressed="true"]{background:#354b66;border-color:#9cc8ff}
 #previewWarning{color:#f2b35c;font-size:12px;flex:none}
 #viewerStage{display:flex;align-items:center;justify-content:center;flex:1;min-height:0;min-width:0;overflow:hidden}
-.dropZone{border:1px dashed #454b58;border-radius:6px;padding:8px;margin-bottom:12px;min-width:0}.dropZone.dragOver{border-color:#9cc8ff;background:#354b66}.dropZone small{display:block;color:#aebed0;margin-bottom:8px}.dropZone input[type=file]{max-width:100%}#clipMenu{position:fixed;z-index:100;background:#20242c;border:1px solid #555;border-radius:5px;padding:4px;box-shadow:0 4px 16px #0008}#contextRemove{color:#ffaaaa}#transitionGalleryOpen{width:100%;margin-bottom:12px}#transitionGallery{width:min(720px,94vw);max-height:85vh;background:#20242c;color:#eee;border:1px solid #555;border-radius:8px;padding:16px}#transitionGallery::backdrop{background:#0009}#transitionCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}#transitionCards button{display:flex;flex-direction:column;gap:6px;text-align:left}#transitionCards canvas{width:100%;height:auto}#transitionCards button[aria-pressed=true],#transitionCards button:hover{border-color:#9cc8ff}
+.dropZone{border:1px dashed #454b58;border-radius:6px;padding:8px;margin-bottom:12px;min-width:0}.dropZone.dragOver{border-color:#9cc8ff;background:#354b66}.dropZone small{display:block;color:#aebed0;margin-bottom:8px}.dropZone input[type=file]{max-width:100%}
+
+
+#clipMenu {
+    position: fixed;
+    z-index: 100;
+    background: #20242c;
+    border: 1px solid #555;
+    border-radius: 5px;
+    padding: 4px;
+    box-shadow: 0 4px 16px #0008;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+
+
+#contextRemove{color:#ffaaaa}#transitionGalleryOpen{width:100%;margin-bottom:12px}#transitionGallery{width:min(720px,94vw);max-height:85vh;background:#20242c;color:#eee;border:1px solid #555;border-radius:8px;padding:16px}#transitionGallery::backdrop{background:#0009}#transitionCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}#transitionCards button{display:flex;flex-direction:column;gap:6px;text-align:left}#transitionCards canvas{width:100%;height:auto}#transitionCards button[aria-pressed=true],#transitionCards button:hover{border-color:#9cc8ff}
 
 #audioPreview{display:grid;gap:6px;margin-bottom:12px}#audioPlayer{width:100%;height:40px}#audioPreview small{color:#aab2bf}#audioPreview button{white-space:normal}
 

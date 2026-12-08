@@ -21,7 +21,7 @@ def build(tag, output, paths):
             p = Path(name)
             if name not in ROOT_FILES and p.parts[0] not in DIRS:
                 continue
-            if not re.fullmatch(r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+', name) or any(x in {'.','..','usr-data','cache','__pycache__','venv','.venv','config.json'} or x.startswith('.env') for x in p.parts) or re.search(r'\.(log|db|sqlite3|pyc)(-|$)',name):
+            if not re.fullmatch(r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+', name) or any(x in {'.','..','usr-data','runtime','cache','__pycache__','venv','.venv','config.json'} or x.startswith('.env') for x in p.parts) or re.search(r'\.(log|db|sqlite3|pyc)(-|$)',name):
                 raise ValueError(f'Protected or invalid path: {name}')
             source = ROOT / p
             if source.is_symlink() or not source.is_file():

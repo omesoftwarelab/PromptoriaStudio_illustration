@@ -13,13 +13,8 @@ echo  PromptoriaStudio_illustration - Setup
 echo =========================================
 echo.
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [1/4] Creating virtual environment...
-    py -3 -m venv .venv
-    if errorlevel 1 goto error
-) else (
-    echo [1/4] Virtual environment already exists.
-)
+echo [1/4] Checking dedicated Python environment...
+if not exist ".venv\Scripts\python.exe" goto error
 
 echo.
 echo [2/4] Updating pip...
@@ -65,7 +60,7 @@ goto end
 echo.
 echo =====================================
 echo ERROR: Setup failed.
-echo Check Python installation and requirements.txt.
+echo Check the setup messages above.
 echo =====================================
 pause
 exit /b 1
