@@ -964,7 +964,7 @@ if __name__ == "__main__":
         port = int(CONFIG["port"])
 
         print(
-            f"Prompt Translator: http://{bind_host}:{port}"
+            f"Promptoria Studio: http://{bind_host}:{port}"
         )
 
         print("ローカルホストのみで起動します。")
