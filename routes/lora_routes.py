@@ -6,6 +6,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path
+from send2trash import send2trash
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 from PIL import Image, ImageOps
@@ -249,6 +250,31 @@ def save():
                 if moved_dir: old_dir.rename(dest)
                 if moved_proj: old_proj.rename(proj)
                 raise
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(error=str(e)), 400
+
+
+@lora_bp.post('/api/delete')
+def delete_project():
+    try:
+        name = title_of((request.get_json(silent=True) or {}).get('title'))
+        with LOCK:
+            base = root()
+            proj = base / (name + '.loraproj')
+            folder = base / name
+            if proj.is_symlink() or not proj.is_file():
+                raise ValueError('プロジェクトが見つかりません。')
+            if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+                raise ValueError('学習データの保存先が不正です。')
+            if folder.exists() and any(not p.is_file() or p.is_symlink() or not re.fullmatch(r'\d{3,}\.(png|txt)', p.name) for p in folder.iterdir()):
+                raise ValueError('学習データフォルダに管理対象外のファイルがあります。')
+            if folder.exists():
+                send2trash(str(folder))
+            try:
+                send2trash(str(proj))
+            except Exception as e:
+                raise ValueError('プロジェクトをごみ箱に移動できませんでした。学習データは既に移動されている場合があります。: ' + str(e)) from e
         return jsonify(ok=True)
     except Exception as e:
         return jsonify(error=str(e)), 400

@@ -116,7 +116,7 @@ $('projectConfirm').onclick=async()=>{
             if((clips.length||assets.length||audio)&&!confirm('現在の編集内容を置き換えますか？ 未保存の変更は失われます。'))return;
             const {state}=await postProject('open',{name}); await restoreProject(state); projectName=name;
         }else{
-            if(!confirm('「'+name+'」を削除しますか？'))return;
+            if(!confirm('「'+name+'」をごみ箱に移動しますか？'))return;
             await postProject('delete',{name}); if(projectName===name)projectName='';
         }
         $('status').textContent=name+'：'+{save:'保存完了',open:'読み込み完了',delete:'削除完了'}[projectMode]; $('projectDialog').close();
@@ -182,3 +182,9 @@ effectViewport.onpointerleave=()=>{brushCursor.hidden=true;};
 new ResizeObserver(()=>{if($('effectsDialog').open){applyEffectView();brushCursor.hidden=true;}}).observe(effectViewport);
 $('effectsDialog').addEventListener('close',()=>{if(effectGesture)finishEffectGesture({pointerId:effectGesture.id});brushCursor.hidden=true;});
 $('effectUndo').onclick=()=>{const i=effects.strokes.findLastIndex(s=>relevant(s)&&s.mode!=='erase');if(i>=0)effects.strokes.splice(i,1);redrawEffects();invalidate();};$('effectClear').onclick=()=>{effects.strokes=effects.strokes.filter(s=>!relevant(s)||s.mode==='erase');redrawEffects();invalidate();};$('effectDone').onclick=()=>$('effectsDialog').close();for(const [id,k] of [['replaceEnabled','replace'],['driftEnabled','drift']])$(id).onchange=()=>{effects[k]=$(id).checked;invalidate();};for(const [id,k] of [['effectSpeed','speed'],['effectStrength','strength'],['effectFeather','feather']])$(id).oninput=()=>{effects[k]=+$(id).value;effectLabels();if(k==='feather')invalidate();};$('effectPreviewClose').onclick=()=>$('effectPreviewDialog').close();$('effectPreviewDialog').onclose=()=>{$('effectVideo').pause();$('effectVideo').removeAttribute('src');$('effectVideo').load();};syncEffects();
+
+// ページ離脱時の確認ダイアログ（文字入れと同じ動作）
+window.addEventListener("beforeunload", event => {
+    event.preventDefault();
+    event.returnValue = true;
+});

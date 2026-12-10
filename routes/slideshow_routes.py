@@ -1,5 +1,6 @@
 from flask import Blueprint, render_template, request, jsonify, send_from_directory, current_app
 from pathlib import Path
+from send2trash import send2trash
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import subprocess, threading, shutil, math
@@ -243,6 +244,6 @@ def open_project():
 @slideshow_bp.post('/projects/delete')
 def delete_project():
     try:
-        with lock: project_path(request.get_json()['name']).unlink()
+        with lock: send2trash(str(project_path(request.get_json()['name'])))
         return jsonify(ok=True)
     except (ValueError,KeyError,TypeError,OSError) as e: return jsonify(error=str(e)),400

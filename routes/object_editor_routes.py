@@ -1,5 +1,6 @@
 from flask import Blueprint, render_template, request, jsonify, send_file
 from pathlib import Path
+from send2trash import send2trash
 import cv2 as cv
 import numpy as np
 import base64, io, json, uuid, threading, time
@@ -120,7 +121,7 @@ def delete_project(name):
         path = project_path(name)
         with lock:
             if not path.is_file(): return jsonify(error='プロジェクトが見つかりません。'), 404
-            path.unlink()
+            send2trash(str(path))
         return jsonify(ok=True)
     except (ValueError, OSError) as e:
         return jsonify(error=str(e)), 400

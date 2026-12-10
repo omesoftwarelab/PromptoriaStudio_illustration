@@ -1,6 +1,7 @@
 
 from flask import Blueprint, current_app, jsonify, request, send_file
 from pathlib import Path
+from send2trash import send2trash
 from image_editor.services.project_manager import (
     save_project,
     load_project,
@@ -116,7 +117,7 @@ def delete_project(filename):
         return jsonify(error="プロジェクトが見つかりません。"), 404
 
     try:
-        path.unlink()
+        send2trash(str(path))
         return jsonify(ok=True)
     except Exception as exc:
         return jsonify(error=str(exc)), 400

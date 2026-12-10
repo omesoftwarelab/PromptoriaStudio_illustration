@@ -319,7 +319,7 @@ window.ProjectExplorer = (() => {
       ? `「${targets[0].replace(/\.imgproj$/i, "")}」を削除しますか？`
       : `${targets.length} 件のプロジェクトを削除しますか？`;
 
-    if (!window.confirm(`${message}\nこの操作は取り消せません。`)) {
+    if (!window.confirm(`${message}\nOSのごみ箱に移動します。`)) {
       return;
     }
 
@@ -415,10 +415,6 @@ window.ProjectExplorer = (() => {
   document
     .getElementById("refreshProjectsButton")
     .addEventListener("click", loadProjects);
-
-  document
-    .getElementById("cancelOpenButton")
-    .addEventListener("click", () => dialog.close());
 
   searchInput.addEventListener("input", render);
   sortSelect.addEventListener("change", render);

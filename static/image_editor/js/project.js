@@ -201,7 +201,6 @@ async function confirmSave(state) {
     confirmSave(window.EditorApp.state).catch(error => alert(error.message));
   });
   document.getElementById("cancelSaveButton").addEventListener("click", () => dialog.close());
-  document.getElementById("cancelOpenButton").addEventListener("click", () => dialog.close());
   document.getElementById("refreshProjectsButton").addEventListener("click", loadProjects);
   document.getElementById("confirmOpenButton").addEventListener("click", () => {
     confirmOpen(window.EditorApp.state);

@@ -725,6 +725,27 @@ $('save').onclick=run(save);$('download').onclick=run(async()=>{if(dirty||savedT
 $('new').onclick=run(async()=>{if(!canLeave())return;state=fresh();cache.clear();cropCache.clear();savedTitle=null;dirty=false;await render();$('status').textContent='未保存';});
 $('open').onclick=run(async()=>{if(!canLeave())return;const {projects}=await api('projects');$('projectList').replaceChildren(...projects.map(p=>{const o=el('option',p);o.value=p;return o;}));$('picker').showModal();});
 
+$('deleteSavedProject').onclick = run(async () => {
+    const title = $('projectList').value;
+    if (!title) return;
+    if (!confirm(`「${title}」のプロジェクトと学習データをごみ箱に移動しますか？`)) return;
+    await api('delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({title})
+    });
+    if (savedTitle !== null && savedTitle.toLowerCase() === title.toLowerCase()) {
+        savedTitle = null;
+        dirty = true;
+        $('status').textContent = '未保存の変更あり';
+    }
+    const {projects} = await api('projects');
+    $('projectList').replaceChildren(...projects.map(p => {
+        const o = el('option', p); o.value = p; return o;
+    }));
+    $('projectList').selectedIndex = -1;
+});
+
 $('cancelOpen').onclick = () => {
     $('picker').close();
 };

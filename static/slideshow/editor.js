@@ -149,7 +149,7 @@ $('projectConfirm').onclick=async()=>{
             if((clips.length||assets.length||audio)&&!confirm('現在の編集内容を置き換えますか？ 未保存の変更は失われます。'))return;
             const {state}=await postProject('open',{name}); restoreProject(state); projectName=name;
         }else{
-            if(!confirm('「'+name+'」を削除しますか？'))return;
+            if(!confirm('「'+name+'」をごみ箱に移動しますか？'))return;
             await postProject('delete',{name}); if(projectName===name)projectName='';
         }
         $('status').textContent=name+'：'+{save:'保存完了',open:'読み込み完了',delete:'削除完了'}[projectMode]; $('projectDialog').close();
@@ -237,3 +237,9 @@ for(const k of ['video_start','video_end'])$(k).onchange=()=>{
  if(Number.isFinite(v)&&$(k).value!=='')c[k]=k==='video_start'?Math.max(0,Math.min(c.video_end-gap,v)):Math.min(c.video_duration,Math.max(c.video_start+gap,v));
  invalidate();draw();
 };
+
+// ページ離脱時の確認ダイアログ（文字入れと同じ動作）
+window.addEventListener("beforeunload", event => {
+    event.preventDefault();
+    event.returnValue = true;
+});
