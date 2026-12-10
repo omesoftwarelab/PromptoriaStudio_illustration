@@ -7,6 +7,7 @@
     <meta name="color-scheme" content="dark">
     <title>画像ビューワー</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='viewer/viewer.css') }}">
+    <link rel="stylesheet" href="/static/common/background_editor.css">
 </head>
 <body>
 
@@ -104,6 +105,9 @@
     <button class="nav next" id="next">›</button>
 </div>
 
+{% set background_editor_single = true %}
+{% include "common/background_editor.html" %}
+<script src="/static/common/background_editor.js"></script>
 <script src="{{ url_for('static', filename='viewer/viewer.js') }}"></script>
 </body>
 </html>

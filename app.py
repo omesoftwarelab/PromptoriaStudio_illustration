@@ -6,6 +6,10 @@ import threading
 import sys
 import time
 import webbrowser
+import subprocess
+import shutil
+import ipaddress
+import os
 from urllib.request import build_opener, ProxyHandler
 import requests
 import sqlite3
@@ -40,6 +44,8 @@ DEFAULT_CONFIG = {
     "api_key": "",
     "model": "local-model",
     "port": 53841,
+    "muse_port": 53842,
+    "tailscale": False,
     "request_timeout_seconds": 1800,
     "temperature": 0.2,
     "top_p": 0.9,
@@ -84,21 +90,67 @@ def load_config() -> dict[str, Any]:
 
     config = DEFAULT_CONFIG.copy()
     config.update(user_config)
+    if config != user_config:
+        write_config(config)
     return config
+
+
+CONFIG_LOCK = threading.RLock()
+NETWORK_KEYS = ("port", "muse_port", "tailscale")
+
+def write_config(config):
+    temp = CONFIG_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(CONFIG_PATH)
 
 
 CONFIG = load_config()
 
 
 def save_config() -> None:
-    temp_path = CONFIG_PATH.with_suffix(".tmp")
+    # Preserve network settings saved for the next launch by the settings dialog.
+    with CONFIG_LOCK:
+        disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        merged = {**disk, **CONFIG}
+        for key in NETWORK_KEYS:
+            if key in disk:
+                merged[key] = disk[key]
+        write_config(merged)
 
-    temp_path.write_text(
-        json.dumps(CONFIG, ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
 
-    temp_path.replace(CONFIG_PATH)
+def tailscale_ipv4():
+    exe = shutil.which("tailscale") or shutil.which("tailscale.exe")
+    if not exe:
+        candidate = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"
+        if candidate.is_file():
+            exe = str(candidate)
+    if not exe:
+        raise RuntimeError("Tailscaleが見つかりません。")
+    result = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=5, check=True)
+    address = ipaddress.IPv4Address(result.stdout.strip())
+    if address not in ipaddress.IPv4Network("100.64.0.0/10"):
+        raise ValueError("Tailscale IPv4アドレスが無効です。")
+    return str(address)
+
+
+@app.route("/api/app-settings", methods=["GET", "POST"])
+def app_settings():
+    from routes.prompt_list_routes import local
+    if not local() or (request.headers.get("Origin") and request.headers["Origin"] != request.host_url.rstrip("/")):
+        return jsonify(error="ローカル管理画面からのみ操作できます。"), 403
+    with CONFIG_LOCK:
+        disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        if request.method == "GET":
+            return jsonify({k: disk.get(k, DEFAULT_CONFIG[k]) for k in NETWORK_KEYS})
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != set(NETWORK_KEYS):
+            return jsonify(error="設定値が不正です。"), 400
+        if type(data["tailscale"]) is not bool or any(type(data[k]) is not int or not 1 <= data[k] <= 65535 for k in ("port", "muse_port")):
+            return jsonify(error="ポート番号は1～65535の整数で指定してください。"), 400
+        if data["port"] == 5000 or data["port"] == data["muse_port"]:
+            return jsonify(error="通常ポート5000および同一ポートの指定はできません。"), 400
+        write_config({**disk, **data})
+        return jsonify(success=True)
 
 
 app.config["APP_CONFIG"] = CONFIG
@@ -980,7 +1032,10 @@ if __name__ == "__main__":
         if port == 5000:
             port = 53841
             CONFIG["port"] = port
-            save_config()
+            with CONFIG_LOCK:
+                disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+                disk["port"] = port
+                write_config(disk)
         if not 1 <= port <= 65535:
             raise ValueError("ポート番号は1～65535で指定してください。")
 
@@ -1025,12 +1080,17 @@ if __name__ == "__main__":
             environ["prompt_list.muse_only"] = True
             return app(environ, start_response)
 
-        muse_port = int(CONFIG.get("muse_port", 53842))
-        muse_server = create_server(muse_only, host="127.0.0.1", port=muse_port,
-                                    threads=2, max_request_body_size=2*1024*1024,
-                                    connection_limit=32, channel_timeout=30)
-        threading.Thread(target=muse_server.run, daemon=True).start()
-        print(f"Muse API: http://127.0.0.1:{muse_port}")
+        try:
+            muse_port = int(CONFIG["muse_port"])
+            muse_host = tailscale_ipv4() if CONFIG["tailscale"] is True else "127.0.0.1"
+            muse_server = create_server(muse_only, host=muse_host, port=muse_port,
+                                        threads=2, max_request_body_size=2*1024*1024,
+                                        connection_limit=32, channel_timeout=30)
+            threading.Thread(target=muse_server.run, daemon=True).start()
+            app.config["EXTERNAL_API_URL"] = f"http://{muse_host}:{muse_port}"
+            print(f"Muse API: http://{muse_host}:{muse_port}")
+        except Exception as exc:
+            print(f"Muse APIを起動できません: {exc}", file=sys.stderr)
         server.run()
 
     except Exception as exc:

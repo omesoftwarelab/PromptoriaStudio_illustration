@@ -1,0 +1,20 @@
+.app-settings { color:#e8eaf0; background:#20242d; border:1px solid #454a56; border-radius:12px; padding:22px; width:min(460px,calc(100% - 32px)); box-sizing:border-box; }
+.app-settings::backdrop { background:rgba(0,0,0,.65); }
+.app-settings header,.app-setting-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.app-settings h2 { margin:0; font-size:20px; }
+.app-setting-row { padding:16px 0; border-bottom:1px solid #454a56; }
+.app-setting-row small { display:block; color:#aeb5c2; }
+.app-setting-row input[type=number] { width:110px; }
+.app-settings .app-switch { appearance:none; width:44px; height:26px; border-radius:20px; background:#666; position:relative; cursor:pointer; flex-shrink:0; }
+.app-settings .app-switch:checked { background:#39865d; }
+.app-settings .app-switch::before { content:''; position:absolute; width:20px; height:20px; left:3px; top:3px; border-radius:50%; background:white; }
+.app-settings .app-switch:checked::before { left:21px; }
+#appSettingsMessage { min-height:1.5em; overflow-wrap:anywhere; }
+.app-settings { width:min(620px,calc(100% - 32px)); max-height:85dvh; overflow:auto; }
+.external-settings { border-top:1px solid #454a56; margin-top:20px; padding-top:18px; }
+.external-settings fieldset { border:0; padding:0; margin:0; min-width:0; }
+.external-settings input[readonly] { display:block; width:100%; margin:6px 0; box-sizing:border-box; }
+.external-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.external-permissions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.external-permissions label { display:flex; align-items:center; gap:6px; }
+#externalMessage { min-height:1.5em; overflow-wrap:anywhere; }

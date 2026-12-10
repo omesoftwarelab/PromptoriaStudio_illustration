@@ -35,6 +35,12 @@ RATE = deque(maxlen=30)
 PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images']
 DEFAULT = dict(width=864,height=1152,steps=25,cfg_scale=4,sampler_name='Euler',scheduler='Normal',checkpoint='',seeds=[123456],loras=[])
 GIB = 1024**3
+SIZE_MIN, SIZE_MAX, SIZE_STEP, PIXELS_MAX = 64, 1536, 8, 1572864
+STEPS_MIN, STEPS_MAX = 1, 60
+CFG_MIN, CFG_MAX = 1, 15
+NAME_MAX = 200
+SEED_COUNT, SEED_MAX = 10, 4294967295
+LORA_COUNT, LORA_MIN, LORA_MAX = 10, -2, 2
 
 
 def root():
@@ -77,6 +83,7 @@ def fail(msg, code=400):
 @bp.errorhandler(409)
 @bp.errorhandler(413)
 @bp.errorhandler(429)
+@bp.errorhandler(502)
 @bp.errorhandler(InsufficientStorage)
 def error(e):
     return jsonify(error=e.description),e.code
@@ -154,12 +161,12 @@ def prompts(items):
 def settings(d):
     if not isinstance(d,dict): fail('Invalid settings')
     s={**DEFAULT,**d}; out={}
-    for k in ('width','height'): out[k]=integer(s[k],64,1536)
-    if out['width']%8 or out['height']%8 or out['width']*out['height']>1572864: fail('Image size limit')
-    out['steps']=integer(s['steps'],1,60); out['cfg_scale']=number(s['cfg_scale'],1,15)
-    for k in ('sampler_name','scheduler','checkpoint'): out[k]=string(s[k],200)
-    if not isinstance(s['seeds'],list) or not 1<=len(s['seeds'])<=10: fail('1–10 seeds required')
-    out['seeds']=[integer(x,0,4294967295) for x in s['seeds']]
+    for k in ('width','height'): out[k]=integer(s[k],SIZE_MIN,SIZE_MAX)
+    if out['width']%SIZE_STEP or out['height']%SIZE_STEP or out['width']*out['height']>PIXELS_MAX: fail('Image size limit')
+    out['steps']=integer(s['steps'],STEPS_MIN,STEPS_MAX); out['cfg_scale']=number(s['cfg_scale'],CFG_MIN,CFG_MAX)
+    for k in ('sampler_name','scheduler','checkpoint'): out[k]=string(s[k],NAME_MAX)
+    if not isinstance(s['seeds'],list) or not 1<=len(s['seeds'])<=SEED_COUNT: fail('1–10 seeds required')
+    out['seeds']=[integer(x,0,SEED_MAX) for x in s['seeds']]
     if isinstance(s['loras'],str):
         raw=string(s['loras'],10000).strip()
         tags=re.split(r'[,\r\n]+',raw) if raw else []
@@ -171,13 +178,13 @@ def settings(d):
             if not match: fail('Invalid LoRA tag: use <lora:name:weight>')
             parsed.append(dict(name=match[1].strip(),weight=float(match[2])))
         s['loras']=parsed
-    if not isinstance(s['loras'],list) or len(s['loras'])>10: fail('Maximum 10 LoRAs')
+    if not isinstance(s['loras'],list) or len(s['loras'])>LORA_COUNT: fail('Maximum 10 LoRAs')
     out['loras']=[]
     for x in s['loras']:
         if not isinstance(x,dict): fail('Invalid LoRA')
-        name=string(x.get('name'),200)
+        name=string(x.get('name'),NAME_MAX)
         if not name or any(c in name for c in '<>:\r\n'): fail('Invalid LoRA name')
-        out['loras'].append(dict(name=name,weight=number(x.get('weight'),-2,2)))
+        out['loras'].append(dict(name=name,weight=number(x.get('weight'),LORA_MIN,LORA_MAX)))
     return out
 
 
@@ -188,7 +195,7 @@ def page():
 
 @bp.route('/api/prompt-list/control',methods=['GET','PUT'])
 def controls():
-    if not local(): fail('Local administration only',403)
+    if not local() or (request.headers.get("Origin") and request.headers["Origin"] != request.host_url.rstrip("/")): fail("ローカル管理画面からのみ操作できます。",403)
     with LOCK:
         c=control()
         if request.method=='PUT':
@@ -199,7 +206,117 @@ def controls():
             if d.get('rotate') is True: c['token']=secrets.token_urlsafe(32)
             write(root()/'control.json',c)
             if not c['enabled'] and ACTIVE and ACTIVE['muse']: ACTIVE['cancel']=True
-        return jsonify(c)
+        return jsonify({**c, "url": current_app.config.get("EXTERNAL_API_URL")})
+
+
+@bp.post('/api/prompt-list/control/test')
+def control_test():
+    if not local() or (request.headers.get('Origin') and request.headers['Origin'] != request.host_url.rstrip('/')):
+        fail('ローカル管理画面からのみ操作できます。',403)
+    with LOCK:
+        c=control()
+    url=current_app.config.get('EXTERNAL_API_URL')
+    if not url: fail('外部操作APIサーバーが起動していません。')
+    if not c['enabled']: fail('APIが無効です。設定を保存してください。')
+    if 'read' not in c['permissions']: fail('接続テストには読み取り権限が必要です。')
+    try:
+        with requests.Session() as session:
+            session.trust_env=False
+            response=session.get(url+'/api/muse/projects',headers={'Authorization':'Bearer '+c['token']},timeout=5,allow_redirects=False)
+    except requests.RequestException:
+        fail('APIサーバーに接続できません。')
+    if response.status_code != 200: fail(f'接続テスト失敗: HTTP {response.status_code}')
+    return jsonify(success=True)
+
+
+CATALOGS = {
+    'samplers': ('samplers', ('name', 'label')),
+    'schedulers': ('schedulers', ('name', 'label')),
+    'loras': ('loras', ('name',)),
+    'models': ('sd-models', ('title', 'model_name')),
+}
+
+
+def forge_catalog(kind):
+    endpoint, keys = CATALOGS[kind]
+    base = current_app.config['APP_CONFIG']['forge_server_url'].rstrip('/')
+    with requests.get(base + '/sdapi/v1/' + endpoint, timeout=(3, 8), allow_redirects=False) as response:
+        if response.status_code != 200:
+            raise ValueError('Forge catalog unavailable')
+        rows = response.json()
+    if not isinstance(rows, list):
+        raise ValueError('Invalid Forge catalog')
+    names = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('Invalid Forge catalog entry')
+        name = next((row[k] for k in keys if isinstance(row.get(k), str) and row[k]), None)
+        if name is None:
+            raise ValueError('Invalid Forge catalog name')
+        if len(name) <= 200 and (kind != 'loras' or not any(c in name for c in '<>:\r\n')):
+            names.append(name)
+    return list(dict.fromkeys(names))
+
+
+def no_cache(data):
+    response = jsonify(data)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@bp.get('/api/muse/samplers')
+@bp.get('/api/muse/schedulers')
+@bp.get('/api/muse/loras')
+@bp.get('/api/muse/models')
+def muse_catalog():
+    with LOCK:
+        auth('read')
+    kind = request.path.rsplit('/', 1)[-1]
+    try:
+        return no_cache({'choices': forge_catalog(kind)})
+    except (requests.RequestException, ValueError):
+        fail('Forge Neo catalog unavailable: ' + kind, 502)
+
+
+@bp.get('/api/muse/capabilities')
+def capabilities():
+    with LOCK:
+        auth('read')
+    catalogs = {}
+    errors = {}
+    for kind in CATALOGS:
+        try:
+            catalogs[kind] = forge_catalog(kind)
+        except (requests.RequestException, ValueError):
+            catalogs[kind] = None
+            errors[kind] = 'Forge Neo catalog unavailable'
+    fields = {
+        'width': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=SIZE_STEP),
+        'height': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=SIZE_STEP),
+        'steps': dict(type='integer', min=STEPS_MIN, max=STEPS_MAX),
+        'cfg_scale': dict(type='number', min=CFG_MIN, max=CFG_MAX),
+        'sampler_name': dict(type='string', max_length=NAME_MAX, choices=catalogs['samplers']),
+        'scheduler': dict(type='string', max_length=NAME_MAX, choices=catalogs['schedulers']),
+        'checkpoint': dict(type='string', max_length=NAME_MAX, choices=None if catalogs['models'] is None else [''] + catalogs['models'], empty_means='current Forge model'),
+        'seeds': dict(type='array', min_items=1, max_items=SEED_COUNT, items=dict(type='integer', min=0, max=SEED_MAX)),
+        'loras': dict(type='array', max_items=LORA_COUNT, items=dict(type='object', name=dict(type='string', max_length=NAME_MAX, choices=catalogs['loras']), weight=dict(type='number', min=LORA_MIN, max=LORA_MAX)), alternate_format='<lora:name:weight>'),
+    }
+    for key, field in fields.items():
+        field['default'] = DEFAULT[key]
+    return no_cache(dict(settings=fields, catalog_errors=errors, catalogs_complete=not errors,
+        limits=dict(max_pixels=PIXELS_MAX, max_prompts=100, max_images_per_job=200, max_daily_muse_images=500, max_concurrent_jobs=1, max_prompt_length=10000)))
+
+
+@bp.get('/api/muse/guide')
+def guide():
+    with LOCK:
+        auth('read')
+    path = Path(current_app.root_path) / 'docs' / 'MUSE_API.md'
+    if not path.is_file():
+        fail('API guide not found', 404)
+    response = send_file(path, mimetype='text/markdown; charset=utf-8', conditional=False)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @bp.route('/api/muse/projects',methods=['GET','POST'])

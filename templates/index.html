@@ -20,7 +20,7 @@
 
         <header class="header">
             <div>
-                <h1>Prompotoria Studio - illustration v0.3 -</h1>
+                <h1>Prompotoria Studio - illustration v0.3.1 -</h1>
                 <p>Forge Neo x Anima向けのプロンプト生成を支援します</p>
             </div>
 
@@ -69,6 +69,7 @@
                         文字入れ・セリフ入れ
                     </button>
 
+                    <button type="button" id="openAppSettings">設定</button>
                     <button type="button" id="openTagBuildModal">
                         タグ辞書データを構築
                     </button>
@@ -659,7 +660,7 @@
     </section>
 
     <footer>
-        バージョン0.3
+        バージョン0.3.1
     </footer>
 
 </main>
@@ -735,5 +736,7 @@
     </section>
 </div>
 
+{% include "common/app_settings.html" %}
+<script src="{{ url_for('static', filename='common/app_settings.js') }}"></script>
 </body>
 </html>

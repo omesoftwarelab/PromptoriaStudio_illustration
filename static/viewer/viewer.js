@@ -438,7 +438,7 @@ viewer.addEventListener("click", event => {
 });
 
 document.addEventListener("keydown", event => {
-    if (viewer.hidden) return;
+    if (viewer.hidden || document.getElementById("preview").open) return;
 
     if (event.key === "Escape") close();
     if (event.key === "ArrowLeft") openAt(index - 1);
@@ -467,6 +467,14 @@ setInterval(() => {
     }
 }, 30000);
 
+const backgroundRows=[];
+const backgroundEditor=BackgroundEditor.create({rows:backgroundRows,single:true,options:()=>({blur:'0',shrink:'0',white:'0'}),onApply(row,blob){
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download=row.file.name.replace(/\.[^.]+$/, '')+'_transparent.png'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+}});
+window.addEventListener('beforeunload',e=>{if(backgroundEditor.dirty){e.preventDefault();e.returnValue='';}});
+document.getElementById('preview').addEventListener('close',()=>{if(!document.getElementById('preview').open)backgroundRows.length=0;});
 document.querySelector('#removeBackground').onclick = async function () {
     const item = visibleItems[index];
     if (!item || this.disabled) return;
@@ -474,12 +482,14 @@ document.querySelector('#removeBackground').onclick = async function () {
     try {
         const source = await fetch(item.url);
         if (!source.ok) throw Error('画像取得に失敗しました。');
+        const file=new File([await source.blob()],item.name,{type:source.headers.get('content-type')||'image/png'});
         const form = new FormData();
-        form.append('image', await source.blob(), item.name);
+        form.append('image',file);
         const res = await fetch('/background/api/remove', {method:'POST',body:form});
         if (!res.ok) throw Error((await res.json()).error);
-        const url = URL.createObjectURL(await res.blob());
-        const a = document.createElement('a'); a.href=url; a.download=item.name.replace(/\.[^.]+$/, '')+'_transparent.png'; a.click();
-        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        const blob=await res.blob();
+        if(viewer.hidden||visibleItems[index]!==item)return;
+        const row={file,blob};backgroundRows.splice(0,backgroundRows.length,row);
+        if(!await backgroundEditor.open(row))backgroundRows.length=0;
     } catch(e) { alert(e.message); } finally { this.disabled=false; }
 };
