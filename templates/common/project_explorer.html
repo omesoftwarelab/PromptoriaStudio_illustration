@@ -1,0 +1,10 @@
+<dialog id="projectDialog" class="shared-project-explorer">
+  <div class="pe-heading"><h3 data-pe="title"></h3><button type="button" data-pe="close" aria-label="閉じる">×</button></div>
+  <input data-pe="name" maxlength="100" placeholder="プロジェクト名">
+  <div data-pe="browse">
+    <div class="pe-toolbar"><input data-pe="search" placeholder="プロジェクトを検索" aria-label="検索"><button type="button" data-pe="refresh">更新</button></div>
+    <div class="pe-toolbar"><button type="button" data-pe="trash" disabled>ごみ箱に移動</button></div>
+    <select data-pe="list" size="10" aria-label="プロジェクト一覧"></select>
+  </div>
+  <div class="pe-footer"><span data-pe="status" role="status"></span><button type="button" data-pe="confirm">開く</button></div>
+</dialog>

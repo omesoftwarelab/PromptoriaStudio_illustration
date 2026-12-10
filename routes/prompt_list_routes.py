@@ -1,0 +1,423 @@
+import base64
+import copy
+import datetime
+import hmac
+import io
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import threading
+import time
+import uuid
+from collections import deque
+
+from send2trash import send2trash
+
+import requests
+from flask import Blueprint, current_app, jsonify, render_template, request, send_from_directory, send_file, abort
+from PIL import Image
+from werkzeug.exceptions import HTTPException
+
+
+class InsufficientStorage(HTTPException):
+    code = 507
+    description = "Insufficient Storage"
+
+bp = Blueprint('prompt_list', __name__)
+LOCK = threading.RLock()
+ACTIVE = None
+RATE = deque(maxlen=30)
+PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images']
+DEFAULT = dict(width=864,height=1152,steps=25,cfg_scale=4,sampler_name='Euler',scheduler='Normal',checkpoint='',seeds=[123456],loras=[])
+GIB = 1024**3
+
+
+def root():
+    p = Path(current_app.root_path)/'usr-data'/'prompt-list'
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def write(path, data):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
+    os.replace(tmp,path)
+
+
+def read(path, default=None):
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else default
+
+
+def control():
+    p=root()/'control.json'
+    if not p.exists():
+        write(p,dict(enabled=False,token=secrets.token_urlsafe(32),permissions=['read','edit','settings','generate','create','images']))
+    return read(p)
+
+
+def local():
+    return not request.environ.get('prompt_list.muse_only') and request.remote_addr in ('127.0.0.1','::1') and request.host.split(':')[0] in ('127.0.0.1','localhost') and not any(request.headers.get(x) for x in ('X-Forwarded-For','Forwarded','X-Forwarded-Host')) and request.headers.get('Sec-Fetch-Site','same-origin') in ('same-origin','none')
+
+
+def fail(msg, code=400):
+    if code == 507:
+        raise InsufficientStorage(description=msg)
+    abort(code,description=msg)
+
+
+@bp.errorhandler(400)
+@bp.errorhandler(401)
+@bp.errorhandler(403)
+@bp.errorhandler(404)
+@bp.errorhandler(409)
+@bp.errorhandler(413)
+@bp.errorhandler(429)
+@bp.errorhandler(InsufficientStorage)
+def error(e):
+    return jsonify(error=e.description),e.code
+
+
+def audit(message):
+    logger=logging.getLogger('prompt_list.audit')
+    if not logger.handlers:
+        handler=RotatingFileHandler(root()/'audit.log',maxBytes=1024*1024,backupCount=3,encoding='utf-8')
+        handler.setFormatter(logging.Formatter('%(asctime)s %(message)s'))
+        logger.addHandler(handler); logger.setLevel(logging.INFO); logger.propagate=False
+    logger.info(message)
+
+
+def auth(permission):
+    if local() and not request.headers.get('Authorization'):
+        return False
+    c=control()
+    if not c['enabled'] or not hmac.compare_digest(request.headers.get('Authorization','').encode(),('Bearer '+c['token']).encode()):
+        fail('Muse API disabled or invalid token',401)
+    now=time.monotonic()
+    while RATE and now-RATE[0]>=60: RATE.popleft()
+    if len(RATE)>=30: fail('Rate limit',429)
+    RATE.append(now)
+    if permission not in c['permissions']: fail('Permission denied',403)
+    audit(request.method+' '+request.path[:160])
+    return True
+
+
+def body():
+    if request.content_length is None or request.content_length>2*1024*1024: fail('Request size limit',413)
+    d=request.get_json(silent=True)
+    if not isinstance(d,dict): fail('JSON object required')
+    return d
+
+
+def ident(s):
+    if not isinstance(s,str) or not re.fullmatch('[a-f0-9]{32}',s): fail('Invalid ID')
+    return s
+
+
+def project(pid):
+    p=root()/('p-'+ident(pid)+'.json')
+    d=read(p)
+    if d is None: fail('Project not found',404)
+    d['images']=list({(x['prompt_id'],x['seed']):x for x in d['images']}.values())
+    return p,d
+
+
+def string(v,n):
+    if not isinstance(v,str) or len(v)>n: fail('Invalid text')
+    return v
+
+
+def integer(v,a,b):
+    if type(v) is not int or not a<=v<=b: fail('Invalid integer')
+    return v
+
+
+def number(v,a,b):
+    if type(v) not in (int,float) or not a<=v<=b: fail('Invalid number')
+    return v
+
+
+def prompts(items):
+    if not isinstance(items,list) or len(items)>100: fail('Maximum 100 prompts')
+    out=[]
+    for x in items:
+        if not isinstance(x,dict): fail('Invalid prompt')
+        out.append(dict(id=ident(x['id']) if 'id' in x else uuid.uuid4().hex,positive=string(x.get('positive',''),10000),negative=string(x.get('negative',''),10000)))
+    if len({x['id'] for x in out})!=len(out): fail('Duplicate IDs')
+    return out
+
+
+def settings(d):
+    if not isinstance(d,dict): fail('Invalid settings')
+    s={**DEFAULT,**d}; out={}
+    for k in ('width','height'): out[k]=integer(s[k],64,1536)
+    if out['width']%8 or out['height']%8 or out['width']*out['height']>1572864: fail('Image size limit')
+    out['steps']=integer(s['steps'],1,60); out['cfg_scale']=number(s['cfg_scale'],1,15)
+    for k in ('sampler_name','scheduler','checkpoint'): out[k]=string(s[k],200)
+    if not isinstance(s['seeds'],list) or not 1<=len(s['seeds'])<=10: fail('1–10 seeds required')
+    out['seeds']=[integer(x,0,4294967295) for x in s['seeds']]
+    if isinstance(s['loras'],str):
+        raw=string(s['loras'],10000).strip()
+        tags=re.split(r'[,\r\n]+',raw) if raw else []
+        parsed=[]
+        for tag in tags:
+            tag=tag.strip()
+            if not tag: continue
+            match=re.fullmatch(r'<lora:([^<>:\r\n,]+):([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))>',tag)
+            if not match: fail('Invalid LoRA tag: use <lora:name:weight>')
+            parsed.append(dict(name=match[1].strip(),weight=float(match[2])))
+        s['loras']=parsed
+    if not isinstance(s['loras'],list) or len(s['loras'])>10: fail('Maximum 10 LoRAs')
+    out['loras']=[]
+    for x in s['loras']:
+        if not isinstance(x,dict): fail('Invalid LoRA')
+        name=string(x.get('name'),200)
+        if not name or any(c in name for c in '<>:\r\n'): fail('Invalid LoRA name')
+        out['loras'].append(dict(name=name,weight=number(x.get('weight'),-2,2)))
+    return out
+
+
+@bp.get('/prompt-list/')
+def page():
+    return render_template('prompt_list.html')
+
+
+@bp.route('/api/prompt-list/control',methods=['GET','PUT'])
+def controls():
+    if not local(): fail('Local administration only',403)
+    with LOCK:
+        c=control()
+        if request.method=='PUT':
+            d=body(); c['enabled']=d.get('enabled') is True
+            perms=d.get('permissions',[])
+            if not isinstance(perms,list) or any(x not in PERMISSIONS for x in perms): fail('Invalid permissions')
+            c['permissions']=perms
+            if d.get('rotate') is True: c['token']=secrets.token_urlsafe(32)
+            write(root()/'control.json',c)
+            if not c['enabled'] and ACTIVE and ACTIVE['muse']: ACTIVE['cancel']=True
+        return jsonify(c)
+
+
+@bp.route('/api/muse/projects',methods=['GET','POST'])
+def projects():
+    with LOCK:
+        muse=auth('read' if request.method=='GET' else 'create')
+        paths=list(root().glob('p-*.json'))
+        if request.method=='GET': return jsonify([{'id':p.stem[2:],'title':read(p)['title']} for p in paths])
+        if len(paths)>=100: fail('Maximum 100 projects',409)
+        d=body(); pid=uuid.uuid4().hex
+        if muse and ('settings' in d and 'settings' not in control()['permissions'] or 'prompts' in d and 'edit' not in control()['permissions']): fail('Permission denied',403)
+        p=dict(id=pid,title=string(d.get('title','無題'),100),revision=0,prompts=prompts(d.get('prompts',[])),settings=settings(d.get('settings',{})),images=[])
+        write(root()/('p-'+pid+'.json'),p); return jsonify(p),201
+
+
+@bp.route('/api/muse/projects/<pid>',methods=['GET','PATCH'])
+def edit(pid):
+    with LOCK:
+        muse=auth('read' if request.method=='GET' else 'edit'); path,p=project(pid)
+        if request.method=='GET': return jsonify(p)
+        d=body()
+        if d.get('revision')!=p['revision']: fail('Revision conflict',409)
+        if 'prompts' in d:
+            new=prompts(d['prompts']); old={x['id']:x for x in p['prompts']}; ids={x['id'] for x in new}
+            if muse and (set(old)-ids) and 'delete' not in control()['permissions']: fail('Delete permission required',403)
+            p['prompts']=new
+        if 'append' in d:
+            if not isinstance(d['append'],list) or len(d['append'])>50: fail('Maximum 50 appended prompts')
+            p['prompts']=prompts(p['prompts']+prompts(d['append']))
+        if 'settings' in d:
+            if muse and 'settings' not in control()['permissions']: fail('Settings permission required',403)
+            p['settings']=settings(d['settings'])
+        if 'title' in d:
+            if muse and 'overwrite' not in control()['permissions']: fail('Overwrite permission required',403)
+            p['title']=string(d['title'],100)
+        p['revision']+=1; write(path,p); return jsonify(p)
+
+
+@bp.delete('/api/prompt-list/projects/<pid>')
+def trash_project(pid):
+    if not local() or request.headers.get('Authorization'):
+        fail('Local administration only',403)
+    with LOCK:
+        path, _ = project(pid)
+        if ACTIVE and ACTIVE['project_id'] == pid:
+            fail('生成中のプロジェクトはごみ箱に移動できません。',409)
+        try:
+            send2trash(str(path))
+        except Exception as exc:
+            fail('ごみ箱への移動に失敗しました: '+str(exc))
+        return jsonify(ok=True)
+
+
+def disk():
+    configured = current_app.config['APP_CONFIG'].get('viewer_output_dir')
+    if not configured or not Path(configured).is_dir():
+        raise RuntimeError('Configure the Forge Neo output folder in the image viewer first')
+    folder = Path(configured).resolve()
+    if min(shutil.disk_usage(folder).free, shutil.disk_usage(root()).free) < 10*GIB:
+        raise RuntimeError('Storage limit')
+    if sum(size for _, size in output_snapshot(folder).values()) > 20*GIB-32*1024**2:
+        raise RuntimeError('Forge output storage limit')
+    return folder
+
+
+def output_snapshot(folder):
+    result = {}
+    for path in folder.rglob('*'):
+        if path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
+            continue
+        try:
+            if path.is_file() and path.resolve().is_relative_to(folder):
+                st = path.stat()
+                result[path] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            continue
+    return result
+
+
+def find_output(folder, before, raw):
+    with Image.open(io.BytesIO(raw)) as im:
+        if im.width*im.height > 1572864:
+            raise RuntimeError('Unexpected image size')
+        expected = im.convert('RGB')
+    matches = []
+    for path, stamp in output_snapshot(folder).items():
+        if before.get(path) == stamp:
+            continue
+        try:
+            with Image.open(path) as im:
+                if im.size == expected.size and im.convert('RGB').tobytes() == expected.tobytes():
+                    matches.append(path)
+        except (OSError, ValueError):
+            continue
+    if len(matches) != 1:
+        raise RuntimeError('Cannot uniquely identify saved Forge Neo image; check output folder and lossless PNG settings')
+    return matches[0].relative_to(folder).as_posix()
+
+
+def replace_image(images, item):
+    return [x for x in images if (x['prompt_id'], x['seed']) != (item['prompt_id'], item['seed'])] + [item]
+
+
+def worker(app, job, p, tasks, forge_lock):
+    global ACTIVE
+    with app.app_context():
+        jp=root()/'job.json'; cfg=app.config['APP_CONFIG']; base=cfg['forge_server_url'].rstrip('/')
+        try:
+            for index, row, seed in tasks:
+                with LOCK:
+                    if job['cancel']: break
+                    job['current']=dict(prompt_index=index,seed=seed); write(jp,job)
+                folder=disk(); s=p['settings']; payload={k:s[k] for k in ('width','height','steps','cfg_scale','sampler_name','scheduler')}
+                payload.update(prompt=', '.join([f"<lora:{x['name']}:{x['weight']}>" for x in s['loras']]+[row['positive']]),negative_prompt=row['negative'],seed=seed,batch_size=1,n_iter=1,save_images=True)
+                if s['checkpoint']: payload['override_settings']={'sd_model_checkpoint':s['checkpoint']}; payload['override_settings_restore_afterwards']=True
+                with requests.get(base+'/sdapi/v1/progress',params={'skip_current_image':'true'},timeout=5) as resp:
+                    resp.raise_for_status(); state=resp.json().get('state',{})
+                    if state.get('job') or state.get('job_count'): raise RuntimeError('Forge Neo busy')
+                before=output_snapshot(folder)
+                with requests.post(base+'/sdapi/v1/txt2img',json=payload,timeout=(5,int(cfg['forge_request_timeout_seconds'])),stream=True) as resp:
+                    resp.raise_for_status(); buf=bytearray()
+                    for chunk in resp.iter_content(65536):
+                        buf.extend(chunk)
+                        if len(buf)>32*1024**2: raise RuntimeError('Forge response too large')
+                result=json.loads(buf); raw=base64.b64decode(result['images'][0].split(',')[-1],validate=True)
+                iid=uuid.uuid4().hex
+                rel=find_output(folder,before,raw)
+                with LOCK:
+                    path,latest=project(p['id'])
+                    latest['images']=replace_image(latest['images'],dict(id=iid,prompt_id=row['id'],seed=seed,path=rel,output_root=str(folder)))
+                    write(path,latest)
+                    job['completed']+=1; job['last_completed']=dict(prompt_index=index,seed=seed,image_id=iid); write(jp,job)
+            job['status']='cancelled' if job['cancel'] else 'completed'
+        except Exception as e:
+            job['status']='failed'; job['error']=str(e)[:500]
+        finally:
+            with LOCK:
+                write(jp,job); write(root()/('j-'+job['job_id']+'.json'),job)
+                for old in sorted(root().glob('j-*.json'),key=lambda x:x.stat().st_mtime,reverse=True)[100:]: old.unlink()
+                ACTIVE=None; forge_lock.release()
+
+
+@bp.post('/api/muse/projects/<pid>/generate')
+def generate(pid):
+    global ACTIVE
+    with LOCK:
+        muse=auth('generate'); _,p=project(pid); d=body(); rid=ident(d.get('request_id'))
+        ledger=root()/'requests.json'; day=datetime.date.today().isoformat(); history=read(ledger,{'day':day,'ids':{},'count':0})
+        if history['day']!=day: history={'day':day,'ids':{},'count':0}
+        if rid in history['ids']: return jsonify(job_id=history['ids'][rid],duplicate=True)
+        if ACTIVE: fail('Generation running',409)
+        if 'snapshot' in d:
+            if muse: fail('Snapshot is available only to the local UI',403)
+            snapshot=d['snapshot']
+            if not isinstance(snapshot,dict): fail('Invalid snapshot')
+            p=copy.deepcopy(p)
+            p['prompts']=prompts(snapshot.get('prompts'))
+            p['settings']=settings(snapshot.get('settings'))
+        start=integer(d.get('start'),1,len(p['prompts'])); end=integer(d.get('end'),start,len(p['prompts']))
+        tasks=[(i+1,p['prompts'][i],seed) for i in range(start-1,end) for seed in p['settings']['seeds']]
+        if len(tasks)>200 or any(not row['positive'].strip() for _,row,_ in tasks): fail('Maximum 200 images; nonempty prompts required')
+        target_ids={row['id'] for _,row,_ in tasks}
+        if len({(x['prompt_id'],x['seed']) for x in p['images'] if x['prompt_id'] not in target_ids} | {(row['id'],seed) for _,row,seed in tasks})>2000: fail('Project image limit',409)
+        if len(history['ids'])>=1000 or (muse and history['count']+len(tasks)>500): fail('Daily limit',429)
+        try: disk()
+        except RuntimeError as e: fail(str(e),507)
+        lock=current_app.config['FORGE_GENERATION_LOCK']
+        if not lock.acquire(False): fail('Forge Neo busy',409)
+        job=dict(job_id=uuid.uuid4().hex,project_id=pid,status='running',total=len(tasks),completed=0,cancel=False,muse=muse)
+        try:
+            path,latest=project(pid)
+            latest['images']=[x for x in latest['images'] if x['prompt_id'] not in target_ids]
+            write(path,latest)
+            history['ids'][rid]=job['job_id']; history['count']+=len(tasks) if muse else 0; write(ledger,history); write(root()/'job.json',job); ACTIVE=job
+            threading.Thread(target=worker,args=(current_app._get_current_object(),job,copy.deepcopy(p),tasks,lock),daemon=True).start()
+        except Exception:
+            ACTIVE=None; lock.release(); raise
+        return jsonify(job),202
+
+
+@bp.get('/api/muse/jobs/<jid>')
+def status(jid):
+    with LOCK:
+        auth('read'); j=read(root()/'job.json')
+        if jid!='latest' and (not j or j['job_id']!=jid): j=read(root()/('j-'+ident(jid)+'.json'))
+        if not j: fail('Job not found',404)
+        if not ACTIVE and j['status']=='running': j['status']='failed'; j['error']='Application restarted'; write(root()/'job.json',j)
+        return jsonify(j)
+
+
+@bp.post('/api/muse/jobs/<jid>/cancel')
+def cancel(jid):
+    with LOCK:
+        auth('generate')
+        if not ACTIVE or ACTIVE['job_id']!=jid: fail('Job not running',409)
+        ACTIVE['cancel']=True
+        return jsonify(success=True)
+
+
+@bp.get('/api/muse/images/<name>')
+def image(name):
+    with LOCK: auth('images')
+    if not re.fullmatch('[a-f0-9]{32}\\.(png|jpg)',name): fail('Invalid image',404)
+    iid=name.split('.')[0]
+    with LOCK:
+        for project_path in root().glob('p-*.json'):
+            for item in read(project_path)['images']:
+                if item['id'] != iid or 'path' not in item:
+                    continue
+                configured=current_app.config['APP_CONFIG'].get('viewer_output_dir')
+                if not configured: fail('Output folder not configured',404)
+                folder=Path(configured).resolve()
+                if str(folder)!=item.get('output_root'): fail('Output folder changed',404)
+                path=(folder/item['path']).resolve()
+                if not path.is_relative_to(folder) or not path.is_file(): fail('Image not found',404)
+                if name.endswith('.jpg'):
+                    with Image.open(path) as im:
+                        im.thumbnail((240,240)); buf=io.BytesIO(); im.convert('RGB').save(buf,'JPEG',quality=80); buf.seek(0)
+                    return send_file(buf,mimetype='image/jpeg')
+                return send_file(path,conditional=True)
+    return send_from_directory(root()/'images',name)

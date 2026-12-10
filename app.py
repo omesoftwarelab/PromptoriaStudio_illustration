@@ -25,6 +25,7 @@ from routes.lora_routes import lora_bp
 from routes.slideshow_routes import slideshow_bp
 from routes.animation_routes import animation_bp
 from routes.object_editor_routes import object_editor_bp
+from routes.background_routes import background_bp
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -113,6 +114,7 @@ app.config["SLIDESHOW_FFMPEG"] = str(
 app.register_blueprint(slideshow_bp)
 app.register_blueprint(animation_bp)
 app.register_blueprint(object_editor_bp)
+app.register_blueprint(background_bp)
 
 # ImageEditor
 IMAGE_EDITOR_PROJECT_DIR = BASE_DIR / "usr-data" / "projects"
@@ -434,6 +436,9 @@ def get_tag_dictionary():
 # --------------------------------------------------
 
 FORGE_GENERATION_LOCK = threading.Lock()
+app.config["FORGE_GENERATION_LOCK"] = FORGE_GENERATION_LOCK
+from routes.prompt_list_routes import bp as prompt_list_bp
+app.register_blueprint(prompt_list_bp)
 
 
 def get_forge_base_url() -> str:
@@ -1012,6 +1017,20 @@ if __name__ == "__main__":
                 print(f"ブラウザ起動エラー: {exc}", flush=True)
 
         threading.Thread(target=open_browser_when_ready, daemon=True).start()
+        # Muse専用ポート。既存APIや管理画面には転送しない。
+        def muse_only(environ, start_response):
+            if not environ.get("PATH_INFO", "").startswith("/api/muse/"):
+                start_response("404 Not Found", [("Content-Type", "text/plain")])
+                return [b"Not found"]
+            environ["prompt_list.muse_only"] = True
+            return app(environ, start_response)
+
+        muse_port = int(CONFIG.get("muse_port", 53842))
+        muse_server = create_server(muse_only, host="127.0.0.1", port=muse_port,
+                                    threads=2, max_request_body_size=2*1024*1024,
+                                    connection_limit=32, channel_timeout=30)
+        threading.Thread(target=muse_server.run, daemon=True).start()
+        print(f"Muse API: http://127.0.0.1:{muse_port}")
         server.run()
 
     except Exception as exc:

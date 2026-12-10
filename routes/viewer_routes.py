@@ -63,7 +63,7 @@ def get_metadata_db():
     db = sqlite3.connect(METADATA_DB, timeout=30)
 
     db.execute("""
-        CREATE TABLE IF NOT EXISTS image_metadata (
+        CREATE TABLE IF NOT EXISTS image_metadata_v2 (
             path TEXT PRIMARY KEY,
             mtime_ns INTEGER NOT NULL,
             file_size INTEGER NOT NULL,
@@ -115,6 +115,27 @@ def safe_file(rel: str) -> Path:
     return candidate
 
 
+def split_parameters(parameters):
+    negative = re.search(r"(?m)^Negative prompt:[ \t]*", parameters)
+    steps = re.search(r"(?m)^Steps:[ \t]*", parameters)
+    end = steps.start() if steps else len(parameters)
+    if negative and negative.start() < end:
+        return parameters[:negative.start()].strip(), parameters[negative.end():end].strip(), steps
+    return parameters[:end].strip(), "", steps
+
+
+def is_nsfw(text):
+    text = text.lower()
+    for keyword in NSFW_KEYWORDS:
+        keyword = keyword.lower()
+        if keyword.isascii() and keyword.replace(" ", "").isalnum():
+            if re.search(r"(?<![a-z0-9])" + re.escape(keyword) + r"(?![a-z0-9])", text):
+                return True
+        elif keyword in text:
+            return True
+    return False
+
+
 def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
     """
     SQLiteキャッシュを使用してSeedとNSFW判定を取得する。
@@ -142,8 +163,16 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
     try:
         with Image.open(path) as image:
             prompt_data = image.info.get("prompt")
+            parameters = image.info.get("parameters", "")
 
-        if prompt_data:
+        if parameters:
+            positive, _, steps = split_parameters(parameters)
+            nsfw = is_nsfw(positive)
+            if steps:
+                match = re.search(r"(?:^|,\s*)Seed:\s*(\d+)", parameters[steps.start():])
+                if match:
+                    seed = match.group(1)
+        elif prompt_data:
             workflow = json.loads(prompt_data)
 
             if isinstance(workflow, dict):
@@ -194,25 +223,7 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
                         if "lora" in key.lower() and isinstance(value, str):
                             texts.append(value)
 
-                combined_text = " ".join(texts).lower()
-
-                for keyword in NSFW_KEYWORDS:
-                    keyword = keyword.lower()
-
-                    if keyword.isascii() and keyword.replace(" ", "").isalnum():
-                        pattern = (
-                            r"(?<![a-z0-9])"
-                            + re.escape(keyword)
-                            + r"(?![a-z0-9])"
-                        )
-
-                        if re.search(pattern, combined_text):
-                            nsfw = True
-                            break
-
-                    elif keyword in combined_text:
-                        nsfw = True
-                        break
+                nsfw = is_nsfw(" ".join(texts))
 
     except Exception:
         pass
@@ -249,7 +260,7 @@ def image_items():
     try:
         rows = db.execute("""
             SELECT path, mtime_ns, file_size, seed, nsfw
-            FROM image_metadata
+            FROM image_metadata_v2
         """).fetchall()
 
         metadata_cache = {
@@ -303,7 +314,7 @@ def image_items():
 
         if updates:
             db.executemany("""
-                INSERT INTO image_metadata (
+                INSERT INTO image_metadata_v2 (
                     path,
                     mtime_ns,
                     file_size,
@@ -493,38 +504,7 @@ def api_metadata():
         if not parameters:
             return jsonify(result)
 
-        # Negative Promptと生成パラメータを分離
-        negative_match = re.search(
-            r"(?m)^Negative prompt:\s*",
-            parameters
-        )
-
-        steps_match = re.search(
-            r"(?m)^Steps:\s*",
-            parameters
-        )
-
-        if negative_match:
-            result["positive_prompt"] = parameters[
-                :negative_match.start()
-            ].strip()
-
-            if steps_match:
-                result["negative_prompt"] = parameters[
-                    negative_match.end():steps_match.start()
-                ].strip()
-            else:
-                result["negative_prompt"] = parameters[
-                    negative_match.end():
-                ].strip()
-
-        elif steps_match:
-            result["positive_prompt"] = parameters[
-                :steps_match.start()
-            ].strip()
-
-        else:
-            result["positive_prompt"] = parameters.strip()
+        result["positive_prompt"], result["negative_prompt"], steps_match = split_parameters(parameters)
 
         # 使用LoRAの抽出
         lora_pattern = r"<lora:([^:<>]+):([^<>]+)>"

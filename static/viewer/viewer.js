@@ -466,3 +466,20 @@ setInterval(() => {
         load();
     }
 }, 30000);
+
+document.querySelector('#removeBackground').onclick = async function () {
+    const item = visibleItems[index];
+    if (!item || this.disabled) return;
+    this.disabled = true;
+    try {
+        const source = await fetch(item.url);
+        if (!source.ok) throw Error('画像取得に失敗しました。');
+        const form = new FormData();
+        form.append('image', await source.blob(), item.name);
+        const res = await fetch('/background/api/remove', {method:'POST',body:form});
+        if (!res.ok) throw Error((await res.json()).error);
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement('a'); a.href=url; a.download=item.name.replace(/\.[^.]+$/, '')+'_transparent.png'; a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+    } catch(e) { alert(e.message); } finally { this.disabled=false; }
+};
