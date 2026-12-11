@@ -471,6 +471,10 @@ def api_metadata():
 
     path = safe_file(rel)
 
+    return metadata_response(path)
+
+
+def metadata_response(path):
     result = {
         "seed": None,
         "model": None,
@@ -495,12 +499,12 @@ def api_metadata():
         "lora_hashes": None,
     }
 
-    if path.suffix.lower() != ".png":
+    if isinstance(path, Path) and path.suffix.lower() != ".png":
         return jsonify(result)
 
     try:
         with Image.open(path) as image:
-            parameters = image.info.get("parameters", "")
+            parameters = image.info.get("parameters", "") if image.format == "PNG" else ""
 
         if not parameters:
             return jsonify(result)

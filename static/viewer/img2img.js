@@ -2,6 +2,7 @@
 window.ViewerImg2Img = (() => {
     const $ = id => document.getElementById(id);
     const dialog = $('img2imgDialog'), form = $('i2iForm'), fields = form.elements;
+    let onResult = null, onPhase = null;
     let busy = false, ready = false, source = null, sourceUrl = null, resolveClose = null, resultUrl = null, resultName = null;
     async function json(url, options) {
         const res = await fetch(url, options);
@@ -24,10 +25,10 @@ window.ViewerImg2Img = (() => {
         else if(found) el.value=found.value;
         else { el.prepend(new Option('選択してください','')); el.value=''; }
     }
-    async function open(row, blob, width, height) {
+    async function open(row, blob, width, height, commitResult, phaseCallback) {
         if(dialog.open) return;
         if(width%8 || height%8 || width<64 || height<64 || width>4096 || height>4096) throw Error('画像サイズが対応範囲外です。自動リサイズは行いません。');
-        resultUrl=null; resultName=null;
+        onResult=commitResult; onPhase=phaseCallback; resultUrl=null; resultName=null;
         source=blob; sourceUrl=URL.createObjectURL(blob); $('i2iSource').src=sourceUrl;
         $('i2iResult').hidden=true; $('i2iResult').removeAttribute('src'); $('i2iActualSeed').textContent='';
         $('i2iSize').textContent=`${width} × ${height}`; $('i2iWarning').textContent=''; $('i2iStatus').textContent='設定取得中'; $('i2iProgress').value=0;
@@ -37,7 +38,7 @@ window.ViewerImg2Img = (() => {
         try {
             const warnings=[];
             const [meta,samplers,schedulers]=await Promise.all([
-                json(`/viewer/api/metadata?path=${encodeURIComponent(row.path)}`).catch(e=>{warnings.push(`メタデータ取得失敗: ${e.message}`);return {}; }),
+                (row.metadata !== undefined ? Promise.resolve(row.metadata) : json(`/viewer/api/metadata?path=${encodeURIComponent(row.path)}`)).catch(e=>{warnings.push(`メタデータ取得失敗: ${e.message}`);return {}; }),
                 json('/api/forge/samplers'),json('/api/forge/schedulers')]);
             fields.prompt.value=meta.positive_prompt || ''; fields.negative_prompt.value=meta.negative_prompt || '';
             for(const [key,value,fallback] of [['steps',meta.steps,32],['seed',meta.seed,-1],['cfg_scale',meta.cfg_scale,4],['distilled_cfg_scale',meta.distilled_cfg_scale,3]]) fields[key].value=value ?? fallback;
@@ -53,7 +54,7 @@ window.ViewerImg2Img = (() => {
     }
     $('i2iClose').onclick=()=>{if(!busy)dialog.close();};
     dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-    dialog.addEventListener('close',()=>{URL.revokeObjectURL(sourceUrl);sourceUrl=null;source=null;resultUrl=null;resultName=null;$('i2iSource').removeAttribute('src');$('i2iResult').removeAttribute('src');resolveClose?.();resolveClose=null;});
+    dialog.addEventListener('close',()=>{URL.revokeObjectURL(sourceUrl);sourceUrl=null;source=null;onResult=null;onPhase=null;resultUrl=null;resultName=null;$('i2iSource').removeAttribute('src');$('i2iResult').removeAttribute('src');resolveClose?.();resolveClose=null;});
     fields.denoising_strength.oninput=()=>{$('i2iDenoise').value=Number(fields.denoising_strength.value).toFixed(2);};
     $('i2iDownload').onclick=()=>{
         if(busy||!resultUrl)return;
@@ -65,7 +66,7 @@ window.ViewerImg2Img = (() => {
         e.preventDefault(); if(busy||!ready||!source)return;
         const settings=Object.fromEntries(new FormData(form));
         const body=new FormData();body.append('image',source,'cleaned.png');body.append('settings',JSON.stringify(settings));
-        busy=true;controls();$('i2iProgress').removeAttribute('value');$('i2iStatus').textContent='生成要求中…';
+        busy=true;onPhase?.('start');controls();$('i2iProgress').removeAttribute('value');$('i2iStatus').textContent='生成要求中…';
         let stopped=false, timer;
         async function poll(){try{const status=await json('/api/forge/status');if(stopped)return;if(status.busy){$('i2iProgress').value=Math.max(0,Math.min(1,Number(status.progress)||0));$('i2iStatus').textContent=`生成中 ${Math.round($('i2iProgress').value*100)}%`;}}catch{}finally{if(!stopped)timer=setTimeout(poll,1500);}}
         timer=setTimeout(poll,1500);
@@ -73,12 +74,13 @@ window.ViewerImg2Img = (() => {
             const result=await json('/api/forge/img2img',{method:'POST',body});
             const url=result.image.startsWith('data:')?result.image:`data:image/png;base64,${result.image}`;
             const probe=new Image();probe.src=url;await probe.decode();
+            if(onResult) await onResult(await (await fetch(url)).blob());
             const image=$('i2iResult');image.src=url;image.hidden=false;
             resultUrl=url;
             const ext=/^data:image\/(jpeg|jpg);/i.test(url)?'jpg':/^data:image\/webp;/i.test(url)?'webp':'png';
             resultName=`img2img_${result.seed ?? 'result'}.${ext}`;
-            $('i2iActualSeed').textContent=`生成Seed: ${result.seed}`;$('i2iProgress').value=1;$('i2iStatus').textContent='生成完了（Forge Neoに保存要求済み）';
-        }catch(e){$('i2iProgress').value=0;$('i2iStatus').textContent=e.message;}
+            $('i2iActualSeed').textContent=`生成Seed: ${result.seed}`;$('i2iProgress').value=1;$('i2iStatus').textContent='生成完了（Forge Neoに保存要求済み）';onPhase?.('success');
+        }catch(e){onPhase?.('error');$('i2iProgress').value=0;$('i2iStatus').textContent=e.message;}
         finally{stopped=true;clearTimeout(timer);busy=false;controls();}
     });
     window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});

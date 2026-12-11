@@ -125,3 +125,28 @@ def delete_project(name):
         return jsonify(ok=True)
     except (ValueError, OSError) as e:
         return jsonify(error=str(e)), 400
+
+
+@object_editor_bp.post('/api/metadata')
+def uploaded_metadata():
+    from .viewer_routes import metadata_response
+    raw = request.files['image'].read(64*1024*1024+1)
+    if len(raw)>64*1024*1024:
+        return jsonify(error='画像が大きすぎます'),400
+    return metadata_response(io.BytesIO(raw))
+
+@object_editor_bp.post('/api/dilate-mask')
+def dilate_mask():
+    try:
+        radius = int(request.form['radius'])
+        raw = request.files['mask'].read(64*1024*1024+1)
+        if not 0<=radius<=64 or len(raw)>64*1024*1024: raise ValueError('マスク設定が不正です')
+        im = cv.imdecode(np.frombuffer(raw,np.uint8),cv.IMREAD_UNCHANGED)
+        if im is None or im.ndim!=3 or im.shape[2]!=4 or im.shape[0]*im.shape[1]>16000000: raise ValueError('マスクが不正です')
+        mask = (im[:,:,3]>0).astype(np.uint8)*255
+        if radius: mask=cv.dilate(mask,cv.getStructuringElement(cv.MORPH_ELLIPSE,(2*radius+1,2*radius+1)))
+        rgba=np.zeros((*mask.shape,4),np.uint8);rgba[:,:,2]=255;rgba[:,:,3]=mask
+        ok,buf=cv.imencode('.png',rgba)
+        if not ok: raise ValueError('マスク変換失敗')
+        return send_file(io.BytesIO(buf.tobytes()),mimetype='image/png')
+    except (ValueError,KeyError,cv.error) as e: return jsonify(error=str(e)),400

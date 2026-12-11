@@ -87,8 +87,8 @@ function drawHandles(g,l,s){const b=box(l);if(!b)return;const [x,y,X,Y]=b;g.save
 function hitPixel(l,p){if(!l.visible||!l.alpha)return false;const q=rotate([p[0]-l.x,p[1]-l.y],-l.angle*Math.PI/180),c=edgeImage(l),x=Math.floor(q[0]/l.sx*(l.flip?-1:1)+c.width/2),y=Math.floor(q[1]/l.sy+c.height/2);return x>=0&&y>=0&&x<c.width&&y<c.height&&c.getContext('2d').getImageData(x,y,1,1).data[3]>0;}
 function hitHandle(l,p,s){const q=rotate([p[0]-l.x,p[1]-l.y],-l.angle*Math.PI/180);for(const k of handles(l,s))if(Math.hypot(q[0]-k.p[0],q[1]-k.p[1])<10/s)return k;return hitPixel(l,p)?{move:true}:null;}
 function transformDrag(l,dg,p){const o=dg.initial,k=dg.hit,a=o.angle*Math.PI/180;if(k.move){l.x=o.x+p[0]-dg.p[0];l.y=o.y+p[1]-dg.p[1];return;}const b=box(o);if(!b)return;const [x,y,X,Y]=b,w=X-x,h=Y-y;if(k.rotate){const center=rotate([(x+X)/2,(y+Y)/2],a).map((v,i)=>v+[o.x,o.y][i]);const delta=Math.atan2(p[1]-center[1],p[0]-center[0])-Math.atan2(dg.p[1]-center[1],dg.p[0]-center[0]);l.angle=o.angle+delta*180/Math.PI;const q=rotate([(x+X)/2,(y+Y)/2],a+delta);l.x=center[0]-q[0];l.y=center[1]-q[1];return;}const q=rotate([p[0]-dg.p[0],p[1]-dg.p[1]],-a);let fx=k.u?1+k.u*q[0]/w:1,fy=k.v?1+k.v*q[1]/h:1;if(k.u&&k.v)fx=fy=1+(k.u*w*q[0]+k.v*h*q[1])/(w*w+h*h);fx=Math.max(.01/o.sx,fx);fy=Math.max(.01/o.sy,fy);if(k.u&&k.v)fx=fy=Math.max(fx,fy);l.sx=o.sx*fx;l.sy=o.sy*fy;const shift=rotate([(k.u>0?x:X)*(1-fx),(k.v>0?y:Y)*(1-fy)],a);l.x=o.x+shift[0];l.y=o.y+shift[1];}
-function addLayer(image,name){if(!d())documentState=makeDoc();checkpoint();const a=d();const l=baseLayer(image,name);if(a.layers.length){const [w,h]=dimensions(a);l.x=w/2;l.y=h/2;}a.layers.push(l);a.selected=a.layers.length-1;failed=null;Object.assign(a,{zoom:1,x:0,y:0});refresh();}
-async function addLayerFiles(files){if(busy||!files.length)return;await task(async()=>{for(const f of files)addLayer(await readFile(f),f.name);});}
+function addLayer(image,name,metadata={}){if(!d())documentState=makeDoc();checkpoint();const a=d();const l=baseLayer(image,name);l.metadata=metadata;if(a.layers.length){const [w,h]=dimensions(a);l.x=w/2;l.y=h/2;}a.layers.push(l);a.selected=a.layers.length-1;failed=null;Object.assign(a,{zoom:1,x:0,y:0});refresh();}
+async function addLayerFiles(files){if(busy||!files.length)return;await task(async()=>{for(const f of files){const image=await readFile(f);let metadata={};if(/\.png$/i.test(f.name)){try{const body=new FormData();body.append('image',f);const res=await fetch(api+'metadata',{method:'POST',body});if(!res.ok)throw Error('メタデータ取得失敗');metadata=await res.json();}catch(e){console.warn(e);}}addLayer(image,f.name,metadata);}});}
 $('overlayPreview').onchange=()=>{$('previewTitle').textContent=$('overlayPreview').checked?'合成結果':'抽出結果';draw();};
 $('selectMode').onclick=()=>setMode('selection');$('composeMode').onclick=()=>setMode('compose');$('size').oninput=()=>{$('diam').value=$('size').value;draw();};for(const id of ['opacity','marks'])$(id).oninput=draw;
 for(const id of ['hue','sat','red','green','blue','light','contrast']){for(const el of [$(id),$(id+'Num')])bindLive(el,v=>{if(!d()?.image)return false;v=Math.max(+$(id).min,Math.min(+$(id).max,v));d().color={...d().color,[id]:v};const other=el===$(id)?$(id+'Num'):$(id);other.value=v;draw();return true;});}
@@ -121,6 +121,25 @@ $('projectDelete').onclick=()=>{if(busy||!selectedProject||!confirm('「'+select
 $('projectCancel').onclick=()=>projectDialog.close();
 $('projectImport').onclick=()=>$('projectFile').click();
 $('projectFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f||d()&&!confirm('現在のプロジェクトを置き換えますか？'))return;task(async()=>{try{await restoreProject(JSON.parse(await f.text()));projectName=f.name.replace(/\.objproj$/i,'');projectDialog.close();status('プロジェクトファイルを読み込みました');}catch(e){projectMessage(e.message);}});};
+const separationRows=[];
+const asPNG=c=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('PNG変換失敗')),'image/png'));
+const separationEditor=BackgroundEditor.create({rows:separationRows,single:true,cleaner:true,separation:true,dialogId:'cleanerPreview',onRegenerate:(...args)=>ViewerImg2Img.open(...args),async onApply(row,blob){
+ const a=d(),index=a.layers.indexOf(row.layer);if(index<0)throw Error('元レイヤーがありません');
+ const im=await load(await fileURL(blob)),bg=canvas(im.width,im.height);bg.getContext('2d').drawImage(im,0,0);
+ const transform=Object.fromEntries(['x','y','sx','sy','angle','flip','alpha'].map(k=>[k,row.layer[k]]));
+ const background={...baseLayer(bg,row.layer.name+'（背景）'),...transform,metadata:row.layer.metadata};
+ const foreground={...baseLayer(row.foreground,row.layer.name+'（前景）'),...transform,metadata:row.layer.metadata};
+ checkpoint();a.layers[index]={...row.layer,visible:false};a.layers.splice(index+1,0,background,foreground);a.selected=index+2;setMode('compose');status('前景・背景を登録しました');
+}});
+$('cleanerPreview').addEventListener('close',()=>{separationRows.length=0;});
+window.addEventListener('beforeunload',e=>{if(separationEditor.dirty){e.preventDefault();e.returnValue='';}});
+$('separate').onclick=async()=>{if(busy||!d()?.mask||!d()?.image){status('先に前景を抽出してください');return;}busy=true;$('separate').disabled=true;try{
+ const layer=d().layers[d().selected],foreground=clone(cut()),mask=clone(layer.mask),maskBlob=await asPNG(mask);
+ const makeMask=async radius=>{const body=new FormData();body.append('mask',maskBlob,'mask.png');body.append('radius',radius);const res=await fetch(api+'dilate-mask',{method:'POST',body});if(!res.ok)throw Error((await res.json()).error);return load(await fileURL(await res.blob()));};
+ const res=await fetch('/cleaner/api/models');if(!res.ok)throw Error('モデル一覧取得失敗');const models=(await res.json()).models;if(!models.length)throw Error('LaMaモデルを配置してください');$('cleaner_cleanerModel').replaceChildren(...models.map(n=>new Option(n,n)));
+ const file=new File([await asPNG(layer.image)],layer.name,{type:'image/png'}),autoMask=await makeMask(10);
+ const row={file,layer,foreground,metadata:layer.metadata||{},autoMask,makeMask,radius:10};separationRows.splice(0,separationRows.length,row);await separationEditor.open(row);
+ }catch(e){status(e.message);}finally{busy=false;$('separate').disabled=false;}};
 new ResizeObserver(draw).observe($('workspace'));setTool('rect');setMode('selection');refresh();
 
 // ページ離脱時の確認ダイアログ（文字入れと同じ動作）
