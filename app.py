@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import base64
+import math
+from PIL import Image
 import re
 import threading
 import sys
@@ -767,6 +770,61 @@ def api_forge_generate():
             "image": result["images"][0] if result.get("images") else None
         })
 
+    finally:
+        FORGE_GENERATION_LOCK.release()
+
+
+@app.post("/api/forge/img2img")
+def api_forge_img2img():
+    try:
+        upload = request.files["image"]
+        data = json.loads(request.form["settings"])
+        with Image.open(upload.stream) as image:
+            width, height = image.size
+            if image.format != "PNG" or not (64 <= width <= 4096 and 64 <= height <= 4096) or width * height > 16000000 or width % 8 or height % 8:
+                raise ValueError("画像サイズは64～4096、8の倍数、最大1600万画素のPNGにしてください。")
+            image.verify()
+        upload.stream.seek(0)
+        steps, seed = int(data["steps"]), int(data["seed"])
+        cfg, distilled, denoise = (float(data[k]) for k in ("cfg_scale", "distilled_cfg_scale", "denoising_strength"))
+        if not (1 <= steps <= 150 and -1 <= seed <= 4294967295 and all(math.isfinite(v) for v in (cfg, distilled, denoise)) and 0 <= cfg <= 30 and 0 <= distilled <= 30 and 0 <= denoise <= 1):
+            raise ValueError("生成パラメータが範囲外です。")
+        for key in ("prompt", "negative_prompt", "sampler_name", "scheduler"):
+            if not isinstance(data[key], str) or (key in ("sampler_name", "scheduler") and not data[key].strip()):
+                raise ValueError("生成設定が正しくありません。")
+        payload = {k: data[k] for k in ("prompt", "negative_prompt", "sampler_name", "scheduler")}
+        payload.update(init_images=[base64.b64encode(upload.read()).decode("ascii")], width=width, height=height,
+                       steps=steps, seed=seed, cfg_scale=cfg, distilled_cfg_scale=distilled,
+                       denoising_strength=denoise, resize_mode=0, batch_size=1, n_iter=1,
+                       send_images=True, save_images=True, include_init_images=False)
+    except (KeyError, TypeError, ValueError, OSError, Image.DecompressionBombError) as exc:
+        return jsonify(error=f"入力が正しくありません。 {exc}"), 400
+
+    if not FORGE_GENERATION_LOCK.acquire(blocking=False):
+        return jsonify(error="別の生成要求が実行中です。"), 409
+    try:
+        if get_forge_progress()["busy"]:
+            return jsonify(error="Forge Neoは現在生成中です。"), 409
+        response = requests.post(f"{get_forge_base_url()}/sdapi/v1/img2img", json=payload,
+                                 timeout=(5, int(CONFIG["forge_request_timeout_seconds"])))
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("images"):
+            return jsonify(error="生成画像が返されませんでした。"), 502
+        info = result.get("info", {})
+        if isinstance(info, str):
+            try:
+                info = json.loads(info)
+            except ValueError:
+                info = {}
+        if not isinstance(info, dict):
+            info = {}
+        seeds = info.get("all_seeds") or []
+        return jsonify(success=True, image=result["images"][0], seed=seeds[0] if seeds else info.get("seed", seed))
+    except requests.Timeout:
+        return jsonify(error="画像生成がタイムアウトしました。Forge Neo側の状態を確認してください。"), 504
+    except (requests.RequestException, ValueError) as exc:
+        return jsonify(error=f"Forge Neoとの通信に失敗しました。 {exc}"), 502
     finally:
         FORGE_GENERATION_LOCK.release()
 

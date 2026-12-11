@@ -1,0 +1,22 @@
+<dialog id="img2imgDialog">
+  <header><strong>img2imgで再生成</strong><span id="i2iConnection"></span><button id="i2iClose" type="button">×</button></header>
+  <div class="i2i-layout">
+    <section class="i2i-preview"><div>クリーナー処理後</div><img id="i2iSource" alt="入力画像"><div id="i2iSize"></div></section>
+    <section class="i2i-preview"><div>再生成結果</div><img id="i2iResult" alt="再生成結果" hidden><div id="i2iActualSeed"></div></section>
+    <form id="i2iForm">
+      <div class="i2i-settings">
+        <label>プロンプト<textarea name="prompt" rows="6"></textarea></label>
+        <label>ネガティブプロンプト<textarea name="negative_prompt" rows="3"></textarea></label>
+        <label>Sampler<select name="sampler_name" required></select></label>
+        <label>Scheduler<select name="scheduler" required></select></label>
+        <label>Steps<input name="steps" type="number" min="1" max="150" required></label>
+        <label>Seed<span class="i2i-seed"><input name="seed" type="number" min="-1" max="4294967295" required><button id="i2iRandom" type="button">ランダム</button></span></label>
+        <label>CFG Scale<input name="cfg_scale" type="number" min="0" max="30" step="any" required></label>
+        <label>Distilled CFG Scale<input name="distilled_cfg_scale" type="number" min="0" max="30" step="any" required></label>
+        <label>Denoising strength <output id="i2iDenoise">0.50</output><input name="denoising_strength" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+        <div id="i2iWarning" role="status"></div>
+      </div>
+      <footer><progress id="i2iProgress" max="1" value="0"></progress><div id="i2iStatus" role="status"></div><div class="i2i-actions"><button id="i2iGenerate" type="submit" disabled>再生成</button><button id="i2iDownload" type="button" disabled>ダウンロード</button></div></footer>
+    </form>
+  </div>
+</dialog>

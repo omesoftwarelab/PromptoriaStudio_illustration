@@ -490,7 +490,7 @@ document.querySelector('#removeBackground').onclick = async function () {
 };
 
 const cleanerRows=[];
-const cleanerEditor=BackgroundEditor.create({rows:cleanerRows,single:true,cleaner:true,dialogId:'cleanerPreview',onApply(row,blob){
+const cleanerEditor=BackgroundEditor.create({rows:cleanerRows,single:true,cleaner:true,dialogId:'cleanerPreview',onRegenerate: (...args)=>ViewerImg2Img.open(...args),onApply(row,blob){
     const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=row.file.name.replace(/\.[^.]+$/, '')+'_cleaned.png';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -506,6 +506,6 @@ document.getElementById('openCleaner').onclick=async function(){
         const source=await fetch(item.url);if(!source.ok)throw Error('画像取得に失敗しました。');
         const file=new File([await source.blob()],item.name,{type:source.headers.get('content-type')||'image/png'});
         if(viewer.hidden||visibleItems[index]!==item||document.getElementById('preview').open)return;
-        const row={file};cleanerRows.splice(0,cleanerRows.length,row);if(!await cleanerEditor.open(row))cleanerRows.length=0;
+        const row={file,path:item.path};cleanerRows.splice(0,cleanerRows.length,row);if(!await cleanerEditor.open(row))cleanerRows.length=0;
     }catch(e){alert(e.message);}finally{this.disabled=false;}
 };
