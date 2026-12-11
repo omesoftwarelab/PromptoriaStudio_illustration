@@ -54,6 +54,7 @@
             <div class="viewer-actions">
                 <a id="download" class="button" download>保存</a>
                 <button id="removeBackground">背景を除去</button>
+                <button id="openCleaner">クリーナー</button>
                 <button id="delete" class="danger">ゴミ箱へ移動</button>
             </div>
 
@@ -106,6 +107,8 @@
 </div>
 
 {% set background_editor_single = true %}
+{% include "common/background_editor.html" %}
+{% set cleaner_mode = true %}
 {% include "common/background_editor.html" %}
 <script src="/static/common/background_editor.js"></script>
 <script src="{{ url_for('static', filename='viewer/viewer.js') }}"></script>

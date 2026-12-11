@@ -438,7 +438,7 @@ viewer.addEventListener("click", event => {
 });
 
 document.addEventListener("keydown", event => {
-    if (viewer.hidden || document.getElementById("preview").open) return;
+    if (viewer.hidden || (document.getElementById("preview").open || document.getElementById("cleanerPreview").open)) return;
 
     if (event.key === "Escape") close();
     if (event.key === "ArrowLeft") openAt(index - 1);
@@ -468,7 +468,7 @@ setInterval(() => {
 }, 30000);
 
 const backgroundRows=[];
-const backgroundEditor=BackgroundEditor.create({rows:backgroundRows,single:true,options:()=>({blur:'0',shrink:'0',white:'0'}),onApply(row,blob){
+const backgroundEditor=BackgroundEditor.create({rows:backgroundRows,single:true,rectangle:true,options:()=>({blur:'0',shrink:'0',white:'0'}),onApply(row,blob){
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a'); a.href=url; a.download=row.file.name.replace(/\.[^.]+$/, '')+'_transparent.png'; a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -483,13 +483,29 @@ document.querySelector('#removeBackground').onclick = async function () {
         const source = await fetch(item.url);
         if (!source.ok) throw Error('画像取得に失敗しました。');
         const file=new File([await source.blob()],item.name,{type:source.headers.get('content-type')||'image/png'});
-        const form = new FormData();
-        form.append('image',file);
-        const res = await fetch('/background/api/remove', {method:'POST',body:form});
-        if (!res.ok) throw Error((await res.json()).error);
-        const blob=await res.blob();
-        if(viewer.hidden||visibleItems[index]!==item)return;
-        const row={file,blob};backgroundRows.splice(0,backgroundRows.length,row);
+        if(viewer.hidden||visibleItems[index]!==item||document.getElementById("cleanerPreview").open)return;
+        const row={file};backgroundRows.splice(0,backgroundRows.length,row);
         if(!await backgroundEditor.open(row))backgroundRows.length=0;
     } catch(e) { alert(e.message); } finally { this.disabled=false; }
+};
+
+const cleanerRows=[];
+const cleanerEditor=BackgroundEditor.create({rows:cleanerRows,single:true,cleaner:true,dialogId:'cleanerPreview',onApply(row,blob){
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=row.file.name.replace(/\.[^.]+$/, '')+'_cleaned.png';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+}});
+window.addEventListener('beforeunload',e=>{if(cleanerEditor.dirty){e.preventDefault();e.returnValue='';}});
+document.getElementById('cleanerPreview').addEventListener('close',()=>{if(!document.getElementById('cleanerPreview').open)cleanerRows.length=0;});
+document.getElementById('openCleaner').onclick=async function(){
+    const item=visibleItems[index];if(!item||this.disabled)return;this.disabled=true;
+    try{
+        const res=await fetch('/cleaner/api/models');if(!res.ok)throw Error('モデル一覧を取得できません。');
+        const data=await res.json();if(!data.models.length)throw Error('usr-data/models/ に対応するLaMaモデルを配置してください。');
+        const select=document.getElementById('cleaner_cleanerModel');select.replaceChildren(...data.models.map(name=>new Option(name,name)));
+        const source=await fetch(item.url);if(!source.ok)throw Error('画像取得に失敗しました。');
+        const file=new File([await source.blob()],item.name,{type:source.headers.get('content-type')||'image/png'});
+        if(viewer.hidden||visibleItems[index]!==item||document.getElementById('preview').open)return;
+        const row={file};cleanerRows.splice(0,cleanerRows.length,row);if(!await cleanerEditor.open(row))cleanerRows.length=0;
+    }catch(e){alert(e.message);}finally{this.disabled=false;}
 };

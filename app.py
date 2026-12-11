@@ -30,6 +30,7 @@ from routes.slideshow_routes import slideshow_bp
 from routes.animation_routes import animation_bp
 from routes.object_editor_routes import object_editor_bp
 from routes.background_routes import background_bp
+from routes.cleaner_routes import cleaner_bp
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -167,6 +168,7 @@ app.register_blueprint(slideshow_bp)
 app.register_blueprint(animation_bp)
 app.register_blueprint(object_editor_bp)
 app.register_blueprint(background_bp)
+app.register_blueprint(cleaner_bp)
 
 # ImageEditor
 IMAGE_EDITOR_PROJECT_DIR = BASE_DIR / "usr-data" / "projects"

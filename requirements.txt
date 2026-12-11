@@ -5,3 +5,4 @@ waitress==3.0.2
 numpy==2.2.6
 opencv-python-headless==4.12.0.88
 Send2Trash==1.8.3
+torch
