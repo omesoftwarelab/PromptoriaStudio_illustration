@@ -4,6 +4,8 @@ import json
 import base64
 import math
 from PIL import Image
+from io import BytesIO
+from routes.forge_image_size import aligned, padding_box, pad_image, encode_png
 import re
 import threading
 import sys
@@ -676,8 +678,8 @@ def api_forge_generate():
         if not (64 <= width <= 4096 and 64 <= height <= 4096):
             raise ValueError()
 
-        if width % 8 != 0 or height % 8 != 0:
-            raise ValueError()
+        if not aligned(width, height):
+            return jsonify(error="幅・高さは64の倍数にしてください。"), 400
 
         if not 1 <= steps <= 150:
             raise ValueError()
@@ -782,10 +784,19 @@ def api_forge_img2img():
         data = json.loads(request.form["settings"])
         with Image.open(upload.stream) as image:
             width, height = image.size
-            if image.format != "PNG" or not (64 <= width <= 4096 and 64 <= height <= 4096) or width * height > 16000000 or width % 8 or height % 8:
-                raise ValueError("画像サイズは64～4096、8の倍数、最大1600万画素のPNGにしてください。")
+            if image.format != "PNG" or not (64 <= width <= 4096 and 64 <= height <= 4096) or width * height > 16000000:
+                raise ValueError("画像サイズは64～4096、最大1600万画素のPNGにしてください。")
             image.verify()
         upload.stream.seek(0)
+        send_size, crop_box = padding_box(width, height)
+        padded = send_size != (width, height)
+        if padded and data.get('allow_padding') is not True:
+            raise ValueError('余白追加の承認が必要です。')
+        original_bytes = upload.read()
+        init_encoded = base64.b64encode(original_bytes).decode('ascii')
+        if padded:
+            with Image.open(BytesIO(original_bytes)) as im:
+                init_encoded = encode_png(pad_image(im, send_size, crop_box))
         steps, seed = int(data["steps"]), int(data["seed"])
         cfg, distilled, denoise = (float(data[k]) for k in ("cfg_scale", "distilled_cfg_scale", "denoising_strength"))
         if not (1 <= steps <= 150 and -1 <= seed <= 4294967295 and all(math.isfinite(v) for v in (cfg, distilled, denoise)) and 0 <= cfg <= 30 and 0 <= distilled <= 30 and 0 <= denoise <= 1):
@@ -794,13 +805,12 @@ def api_forge_img2img():
             if not isinstance(data[key], str) or (key in ("sampler_name", "scheduler") and not data[key].strip()):
                 raise ValueError("生成設定が正しくありません。")
         payload = {k: data[k] for k in ("prompt", "negative_prompt", "sampler_name", "scheduler")}
-        payload.update(init_images=[base64.b64encode(upload.read()).decode("ascii")], width=width, height=height,
+        payload.update(init_images=[init_encoded], width=send_size[0], height=send_size[1],
                        steps=steps, seed=seed, cfg_scale=cfg, distilled_cfg_scale=distilled,
                        denoising_strength=denoise, resize_mode=0, batch_size=1, n_iter=1,
                        send_images=True, save_images=True, include_init_images=False)
         inpaint = request.path.endswith('/inpaint')
         if inpaint:
-            from io import BytesIO
             from PIL import ImageFilter, ImageChops, PngImagePlugin
             with Image.open(request.files['mask'].stream) as im:
                 if im.size != (width, height) or im.format != 'PNG':
@@ -811,7 +821,7 @@ def api_forge_img2img():
             blur, padding, fill, full = (int(data[k]) for k in ('mask_blur', 'inpaint_full_res_padding', 'inpainting_fill', 'inpaint_full_res'))
             if not (0 <= blur <= 64 and 0 <= padding <= 256 and fill in range(4) and full in (0, 1)):
                 raise ValueError('inpaint設定が範囲外です。')
-            buf = BytesIO(); mask.save(buf, format='PNG')
+            buf = BytesIO(); (pad_image(mask, send_size, crop_box, mask=True) if padded else mask).save(buf, format='PNG')
             payload.update(mask=base64.b64encode(buf.getvalue()).decode('ascii'), mask_blur=blur,
                            inpaint_full_res=bool(full), inpaint_full_res_padding=padding,
                            inpainting_fill=fill, inpainting_mask_invert=0)
@@ -840,11 +850,16 @@ def api_forge_img2img():
             info = {}
         seeds = info.get("all_seeds") or []
         output = result['images'][0]
+        if padded:
+            with Image.open(BytesIO(base64.b64decode(output.split(',', 1)[-1]))) as generated:
+                if generated.size != send_size:
+                    return jsonify(error='生成画像のサイズが送信サイズと異なります。'), 502
+                output = encode_png(generated.crop(crop_box), generated.info.get('parameters'))
         if inpaint:
             with Image.open(BytesIO(base64.b64decode(output.split(',', 1)[-1]))) as generated:
                 if generated.size != (width, height):
                     return jsonify(error='生成画像のサイズが元画像と異なります。'), 502
-                with Image.open(BytesIO(base64.b64decode(payload['init_images'][0]))) as original:
+                with Image.open(BytesIO(original_bytes)) as original:
                     alpha = ImageChops.multiply(mask, mask.filter(ImageFilter.GaussianBlur(blur))) if blur else mask
                     merged = Image.composite(generated.convert('RGBA'), original.convert('RGBA'), alpha)
                 metadata = PngImagePlugin.PngInfo()
@@ -855,7 +870,7 @@ def api_forge_img2img():
         return jsonify(success=True, image=output, seed=seeds[0] if seeds else info.get("seed", seed))
     except requests.Timeout:
         return jsonify(error="画像生成がタイムアウトしました。Forge Neo側の状態を確認してください。"), 504
-    except (requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError, OSError) as exc:
         return jsonify(error=f"Forge Neoとの通信に失敗しました。 {exc}"), 502
     finally:
         FORGE_GENERATION_LOCK.release()

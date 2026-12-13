@@ -33,7 +33,9 @@ LOCK = threading.RLock()
 ACTIVE = None
 RATE = deque(maxlen=30)
 PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images']
-DEFAULT = dict(width=864,height=1152,steps=25,cfg_scale=4,sampler_name='Euler',scheduler='Normal',checkpoint='',seeds=[123456],loras=[])
+SIZE_PRESETS = [("1:1",1024,1024),("4:3",1152,896),("16:9",1024,576),("11:6",1408,768),("3:4",896,1152),("9:16",576,1024),("6:11",768,1408)]
+SIZE_PAIRS = {(w,h) for _,w,h in SIZE_PRESETS}
+DEFAULT = dict(width=1024,height=1024,steps=25,cfg_scale=4,sampler_name='Euler',scheduler='Normal',checkpoint='',seeds=[123456],loras=[])
 GIB = 1024**3
 SIZE_MIN, SIZE_MAX, SIZE_STEP, PIXELS_MAX = 64, 1536, 8, 1572864
 STEPS_MIN, STEPS_MAX = 1, 60
@@ -158,11 +160,13 @@ def prompts(items):
     return out
 
 
-def settings(d):
+def settings(d, legacy_size=None):
     if not isinstance(d,dict): fail('Invalid settings')
     s={**DEFAULT,**d}; out={}
     for k in ('width','height'): out[k]=integer(s[k],SIZE_MIN,SIZE_MAX)
     if out['width']%SIZE_STEP or out['height']%SIZE_STEP or out['width']*out['height']>PIXELS_MAX: fail('Image size limit')
+    pair = (out['width'], out['height'])
+    if pair not in SIZE_PAIRS and pair != legacy_size: fail('画像サイズはプリセットから選択してください。')
     out['steps']=integer(s['steps'],STEPS_MIN,STEPS_MAX); out['cfg_scale']=number(s['cfg_scale'],CFG_MIN,CFG_MAX)
     for k in ('sampler_name','scheduler','checkpoint'): out[k]=string(s[k],NAME_MAX)
     if not isinstance(s['seeds'],list) or not 1<=len(s['seeds'])<=SEED_COUNT: fail('1–10 seeds required')
@@ -291,8 +295,8 @@ def capabilities():
             catalogs[kind] = None
             errors[kind] = 'Forge Neo catalog unavailable'
     fields = {
-        'width': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=SIZE_STEP),
-        'height': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=SIZE_STEP),
+        'width': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=64),
+        'height': dict(type='integer', min=SIZE_MIN, max=SIZE_MAX, multiple_of=64),
         'steps': dict(type='integer', min=STEPS_MIN, max=STEPS_MAX),
         'cfg_scale': dict(type='number', min=CFG_MIN, max=CFG_MAX),
         'sampler_name': dict(type='string', max_length=NAME_MAX, choices=catalogs['samplers']),
@@ -303,7 +307,7 @@ def capabilities():
     }
     for key, field in fields.items():
         field['default'] = DEFAULT[key]
-    return no_cache(dict(settings=fields, catalog_errors=errors, catalogs_complete=not errors,
+    return no_cache(dict(settings=fields, size_presets=[dict(ratio=r,width=w,height=h) for r,w,h in SIZE_PRESETS], catalog_errors=errors, catalogs_complete=not errors,
         limits=dict(max_pixels=PIXELS_MAX, max_prompts=100, max_images_per_job=200, max_daily_muse_images=500, max_concurrent_jobs=1, max_prompt_length=10000)))
 
 
@@ -348,7 +352,7 @@ def edit(pid):
             p['prompts']=prompts(p['prompts']+prompts(d['append']))
         if 'settings' in d:
             if muse and 'settings' not in control()['permissions']: fail('Settings permission required',403)
-            p['settings']=settings(d['settings'])
+            p['settings']=settings(d['settings'], legacy_size=(p['settings']['width'],p['settings']['height']))
         if 'title' in d:
             if muse and 'overwrite' not in control()['permissions']: fail('Overwrite permission required',403)
             p['title']=string(d['title'],100)
@@ -475,6 +479,7 @@ def generate(pid):
             p=copy.deepcopy(p)
             p['prompts']=prompts(snapshot.get('prompts'))
             p['settings']=settings(snapshot.get('settings'))
+        if (p['settings']['width'],p['settings']['height']) not in SIZE_PAIRS: fail('画像サイズはプリセットから選択してください。')
         start=integer(d.get('start'),1,len(p['prompts'])); end=integer(d.get('end'),start,len(p['prompts']))
         tasks=[(i+1,p['prompts'][i],seed) for i in range(start-1,end) for seed in p['settings']['seeds']]
         if len(tasks)>200 or any(not row['positive'].strip() for _,row,_ in tasks): fail('Maximum 200 images; nonempty prompts required')

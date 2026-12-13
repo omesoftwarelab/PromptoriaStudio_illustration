@@ -2,7 +2,7 @@
 window.ViewerImg2Img = (() => {
     const $ = id => document.getElementById(id);
     const dialog = $('img2imgDialog'), form = $('i2iForm'), fields = form.elements;
-    let onResult = null, onPhase = null;
+    let onResult = null, onPhase = null, sourceWidth, sourceHeight;
     let busy = false, ready = false, source = null, sourceUrl = null, resolveClose = null, resultUrl = null, resultName = null;
     async function json(url, options) {
         const res = await fetch(url, options);
@@ -27,7 +27,7 @@ window.ViewerImg2Img = (() => {
     }
     async function open(row, blob, width, height, commitResult, phaseCallback) {
         if(dialog.open) return;
-        if(width%8 || height%8 || width<64 || height<64 || width>4096 || height>4096) throw Error('画像サイズが対応範囲外です。自動リサイズは行いません。');
+        ForgeImageSize.plan(width,height); sourceWidth=width; sourceHeight=height;
         onResult=commitResult; onPhase=phaseCallback; resultUrl=null; resultName=null;
         source=blob; sourceUrl=URL.createObjectURL(blob); $('i2iSource').src=sourceUrl;
         $('i2iResult').hidden=true; $('i2iResult').removeAttribute('src'); $('i2iActualSeed').textContent='';
@@ -64,7 +64,9 @@ window.ViewerImg2Img = (() => {
     $('i2iRandom').onclick=()=>{fields.seed.value='-1';};
     form.addEventListener('submit',async e=>{
         e.preventDefault(); if(busy||!ready||!source)return;
+        if(!ForgeImageSize.approve(sourceWidth,sourceHeight)) return;
         const settings=Object.fromEntries(new FormData(form));
+        settings.allow_padding=true;
         const body=new FormData();body.append('image',source,'cleaned.png');body.append('settings',JSON.stringify(settings));
         busy=true;onPhase?.('start');controls();$('i2iProgress').removeAttribute('value');$('i2iStatus').textContent='生成要求中…';
         let stopped=false, timer;

@@ -45,7 +45,7 @@
                     </button>
 
                     <button type="button"
-                            onclick="window.open('/viewer/', 'anima_viewer')">
+                            onclick="openViewerTab()">
                         画像ビューワー
                     </button>
 
@@ -85,7 +85,7 @@
             </button>
             
             <button type="button" class="viewer-tab"
-                    onclick="window.open('/viewer/', 'anima_viewer')">
+                    onclick="openViewerTab()">
                 画像ビューワー
             </button>
 
@@ -102,8 +102,10 @@
                     <option value="1:1">1:1（真四角）</option>
                     <option value="4:3">4:3（横長）</option>
                     <option value="16:9">16:9（横長）</option>
+                    <option value="11:6">11:6（横長）</option>
                     <option value="3:4">3:4（縦長）</option>
                     <option value="9:16">9:16（縦長）</option>
+                    <option value="6:11">6:11（縦長）</option>
                 </select>
 
                 <!-- ステップ数 -->
@@ -738,5 +740,6 @@
 
 {% include "common/app_settings.html" %}
 <script src="{{ url_for('static', filename='common/app_settings.js') }}"></script>
+<script src="{{ url_for('static', filename='prompt/viewer-tab.js') }}"></script>
 </body>
 </html>

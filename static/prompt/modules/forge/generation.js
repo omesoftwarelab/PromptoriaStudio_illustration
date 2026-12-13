@@ -10,13 +10,15 @@ const FORGE_INTERRUPT_URL = "/api/forge/interrupt";
 const FORGE_SAMPLERS_URL = "/api/forge/samplers";
 const FORGE_SCHEDULERS_URL = "/api/forge/schedulers";
 
-// 約1メガピクセル。すべて8の倍数。
+// 約1メガピクセル。すべて64の倍数。
 const IMAGE_SIZES = {
     "1:1":  [1024, 1024],
-    "3:4":  [864, 1152],
-    "4:3":  [1152, 864],
-    "9:16": [792, 1408],
-    "16:9": [1408, 792]
+    "3:4":  [896, 1152],
+    "4:3":  [1152, 896],
+    "9:16": [576, 1024],
+    "16:9": [1024, 576],
+    "11:6": [1408, 768],
+    "6:11": [768, 1408]
 };
 
 const POLL_INTERVAL = 2000;

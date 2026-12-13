@@ -1,5 +1,8 @@
 # Promptoria Studio 外部操作API
 
+## 初回接続
+ローカルのプロンプトリスト画面で「Museとの連携メッセージ」を押し、Museのチャットに貼り付ける。外部操作APIを有効にし、読み取り権限とMuseから到達可能なTailscale接続先を設定しておく。コピー内容には認証トークンが含まれるため、公開しないこと。
+
 ## 接続と認証
 このガイドを取得したサーバーの同じホスト・ポートを使用する。全リクエストに `Authorization: Bearer <token>` を付ける。JSON送信時は `Content-Type: application/json`。トークンをログや報告に含めない。ユーザーの指示の範囲内で操作する。管理画面の設定変更は外部APIではできない。
 
@@ -44,7 +47,7 @@ PATCH例（revisionは実際の値に置換）：
 
 - sampler_name、scheduler、checkpoint は各choicesの文字列をそのまま使用する。checkpointの空文字は現在のForgeモデルを使用する。
 - loras.items.name.choices はLoRA名一覧。各LoRAは `{"name":"一覧中の名前","weight":0.8}` の形式で設定する。ローカルファイルパスは返さない。
-- seeds.items の範囲とmin_items/max_items、width/heightのmultiple_ofおよびlimits.max_pixelsを守る。
+- seeds.items の範囲とmin_items/max_items、width/heightは capabilities の size_presets に掲載された組み合わせから選ぶ。multiple_of と limits.max_pixels も守る。
 - catalogs_completeがfalseの場合、catalog_errorsに取得できなかった一覧が示され、該当choicesはnullになる。空配列は取得成功したが選択肢がないことを示す。未取得の名前を推測しない。
 - 個別一覧は `/api/muse/samplers`、`/api/muse/schedulers`、`/api/muse/loras`、`/api/muse/models` から取得でき、応答形式は `{"choices":["名前", "..."]}`。Forgeの一覧取得失敗時は502。capabilitiesは部分失敗でも200で静的制約と取得できた一覧を返す。
 - 一覧は毎回取得される。設定値の検証は従来どおりであり、一覧取得後にForgeの構成が変わる場合もある。
@@ -52,8 +55,10 @@ PATCH例（revisionは実際の値に置換）：
 ## 生成設定
 | キー | 初期値 | 制約 |
 |---|---|---|
-| width | 864 | 64〜1536、8の倍数 |
-| height | 1152 | 同上、幅×高さは1572864以下 |
+| width | 1024 | size_presets の幅 |
+| height | 1024 | size_presets の高さ |
+
+画像サイズは index と同じ7種類：1024×1024、1152×896、1024×576、1408×768、896×1152、576×1024、768×1408。width と height は組み合わせで指定する。旧サイズの保存済みプロジェクトは閲覧可能だが、生成前にプリセットへ変更する。
 | steps | 25 | 1〜60の整数 |
 | cfg_scale | 4 | 1〜15 |
 | sampler_name | Euler | 200文字以下 |
