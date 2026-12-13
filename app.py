@@ -774,6 +774,7 @@ def api_forge_generate():
         FORGE_GENERATION_LOCK.release()
 
 
+@app.post("/api/forge/inpaint")
 @app.post("/api/forge/img2img")
 def api_forge_img2img():
     try:
@@ -797,6 +798,24 @@ def api_forge_img2img():
                        steps=steps, seed=seed, cfg_scale=cfg, distilled_cfg_scale=distilled,
                        denoising_strength=denoise, resize_mode=0, batch_size=1, n_iter=1,
                        send_images=True, save_images=True, include_init_images=False)
+        inpaint = request.path.endswith('/inpaint')
+        if inpaint:
+            from io import BytesIO
+            from PIL import ImageFilter, ImageChops, PngImagePlugin
+            with Image.open(request.files['mask'].stream) as im:
+                if im.size != (width, height) or im.format != 'PNG':
+                    raise ValueError('マスクのサイズまたは形式が不正です。')
+                mask = im.convert('L').point(lambda x: 255 if x >= 128 else 0)
+            if not mask.getbbox():
+                raise ValueError('マスクを描いてください。')
+            blur, padding, fill, full = (int(data[k]) for k in ('mask_blur', 'inpaint_full_res_padding', 'inpainting_fill', 'inpaint_full_res'))
+            if not (0 <= blur <= 64 and 0 <= padding <= 256 and fill in range(4) and full in (0, 1)):
+                raise ValueError('inpaint設定が範囲外です。')
+            buf = BytesIO(); mask.save(buf, format='PNG')
+            payload.update(mask=base64.b64encode(buf.getvalue()).decode('ascii'), mask_blur=blur,
+                           inpaint_full_res=bool(full), inpaint_full_res_padding=padding,
+                           inpainting_fill=fill, inpainting_mask_invert=0)
+
     except (KeyError, TypeError, ValueError, OSError, Image.DecompressionBombError) as exc:
         return jsonify(error=f"入力が正しくありません。 {exc}"), 400
 
@@ -820,7 +839,20 @@ def api_forge_img2img():
         if not isinstance(info, dict):
             info = {}
         seeds = info.get("all_seeds") or []
-        return jsonify(success=True, image=result["images"][0], seed=seeds[0] if seeds else info.get("seed", seed))
+        output = result['images'][0]
+        if inpaint:
+            with Image.open(BytesIO(base64.b64decode(output.split(',', 1)[-1]))) as generated:
+                if generated.size != (width, height):
+                    return jsonify(error='生成画像のサイズが元画像と異なります。'), 502
+                with Image.open(BytesIO(base64.b64decode(payload['init_images'][0]))) as original:
+                    alpha = ImageChops.multiply(mask, mask.filter(ImageFilter.GaussianBlur(blur))) if blur else mask
+                    merged = Image.composite(generated.convert('RGBA'), original.convert('RGBA'), alpha)
+                metadata = PngImagePlugin.PngInfo()
+                parameters = generated.info.get('parameters')
+                if isinstance(parameters, str): metadata.add_text('parameters', parameters)
+                buf = BytesIO(); merged.save(buf, format='PNG', pnginfo=metadata)
+                output = base64.b64encode(buf.getvalue()).decode('ascii')
+        return jsonify(success=True, image=output, seed=seeds[0] if seeds else info.get("seed", seed))
     except requests.Timeout:
         return jsonify(error="画像生成がタイムアウトしました。Forge Neo側の状態を確認してください。"), 504
     except (requests.RequestException, ValueError) as exc:

@@ -71,7 +71,7 @@ function removeAsset(a){if(!a)return;const count=clips.filter(c=>c.id===a.id).le
 
 function closeClipMenu(){$('clipMenu').hidden=true;menuClip=null;menuAsset=null;}
 function removeClip(c){const i=clips.indexOf(c);if(i<0)return;clips.splice(i,1);if(selected>i)selected--;else if(selected===i)selected=Math.min(i,clips.length-1);closeClipMenu();invalidate();draw();}
-function openClipMenu(e,c,a=null){menuClip=c;menuAsset=a;$('contextRemove').textContent=a?'素材を削除':'クリップを削除';const m=$('clipMenu');m.hidden=false;m.style.left=Math.max(0,Math.min(e.clientX,innerWidth-m.offsetWidth))+'px';m.style.top=Math.max(0,Math.min(e.clientY,innerHeight-m.offsetHeight))+'px';}
+function openClipMenu(e,c,a=null){menuClip=c;menuAsset=a;$('contextInpaint').hidden=!a;$('contextRemove').textContent=a?'素材を削除':'クリップを削除';const m=$('clipMenu');m.hidden=false;m.style.left=Math.max(0,Math.min(e.clientX,innerWidth-m.offsetWidth))+'px';m.style.top=Math.max(0,Math.min(e.clientY,innerHeight-m.offsetHeight))+'px';}
 $('contextRemove').onclick=()=>menuAsset?removeAsset(menuAsset):removeClip(menuClip);document.addEventListener('pointerdown',e=>{if(!$('clipMenu').contains(e.target))closeClipMenu();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeClipMenu();});window.addEventListener('resize',closeClipMenu);document.addEventListener('scroll',closeClipMenu,true);
 $('duplicate').onclick=()=>{if(clips[selected]){clips.splice(selected+1,0,{...clips[selected]});selected++;invalidate();draw();}}; $('preview').onclick=startPreview;$('export').onclick=()=>render(false);refreshSizes();draw();
 
@@ -188,3 +188,5 @@ window.addEventListener("beforeunload", event => {
     event.preventDefault();
     event.returnValue = true;
 });
+
+$('contextInpaint').onclick=async()=>{const a=menuAsset;closeClipMenu();if(!a||busy||uploading)return;try{await AnimationInpaint.open(src(a.id),async(blob,index)=>{const name=`${a.name.replace(/\.[^.]+$/,'')}_差分${String(index).padStart(2,'0')}.png`;const result=await upload([new File([blob],name,{type:'image/png'})]);const next=result[0];if(!next)throw Error('素材の登録に失敗しました。');await measureAsset(next);assets.push(next);appendAsset(next);refreshSizes();draw();$('status').textContent='差分画像を追加しました。';});}catch(e){$('status').textContent=e.message;}};

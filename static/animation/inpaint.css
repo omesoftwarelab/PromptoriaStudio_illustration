@@ -1,0 +1,34 @@
+#animInpaintDialog { box-sizing:border-box; width:calc(100vw - 20px); height:calc(100dvh - 20px); max-width:none; max-height:none; padding:10px; background:#202124; color:#eee; border:1px solid #555; overflow:hidden; }
+#animInpaintDialog[open] { display:flex; flex-direction:column; gap:8px; }
+#animInpaintDialog::backdrop { background:#000a; }
+#animInpaintDialog > header { display:flex; align-items:center; gap:12px; flex:none; }
+#ainConnection { margin-left:auto; }
+#animInpaintDialog .ain-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(230px,460px); gap:8px; flex:1; min-height:0; }
+#animInpaintDialog .ain-preview { display:flex; flex-direction:column; min-width:0; min-height:0; gap:6px; background:#17181b; padding:8px; text-align:center; }
+#animInpaintDialog .ain-preview img { width:100%; flex:1; min-height:0; object-fit:contain; }
+#animInpaintDialog img[hidden] { display:none; }
+#ainForm { display:flex; flex-direction:column; min-height:0; min-width:0; gap:8px; }
+#animInpaintDialog .ain-settings { flex:1; overflow-y:auto; min-height:0; padding:4px; }
+#animInpaintDialog label { display:block; margin-bottom:9px; }
+#animInpaintDialog textarea, #animInpaintDialog input, #animInpaintDialog select { box-sizing:border-box; width:100%; min-width:0; display:block; background:#151619; color:#eee; border:1px solid #555; padding:5px; }
+#animInpaintDialog textarea { resize:vertical; }
+#animInpaintDialog .ain-seed { display:flex; gap:4px; }
+#animInpaintDialog footer { flex:none; display:grid; gap:5px; }
+#ainProgress { width:100%; }
+#ainWarning, #ainStatus { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+#ainWarning { color:#e6b96d; }
+
+#animInpaintDialog .ain-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+
+#ainViewport{flex:1;min-height:0;position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;background:#101114}#ainCanvas{display:block;touch-action:none;max-width:none;max-height:none;transform-origin:center}#ainHistory{display:flex;gap:5px;overflow-x:auto;flex:none;min-height:90px}#ainHistory button{flex:0 0 80px;padding:3px;font-size:11px}#animInpaintDialog #ainHistory img{height:65px;width:100%;object-fit:contain;display:block}#ainHistory button[aria-pressed=true],#animInpaintDialog button[aria-pressed=true]{border-color:#78aaff}#ainAdopt{background:#28734e}#animInpaintDialog footer{max-height:none;overflow:visible}#animInpaintDialog .ain-tools{display:flex;gap:4px;flex-wrap:wrap}#animInpaintDialog .ain-preview>img{height:0}#animInpaintDialog .ain-preview>label{margin:0}
+
+/* Both preview columns reserve identical toolbar and footer space. */
+#animInpaintDialog .ain-preview { box-sizing:border-box; display:grid; grid-template-rows:24px 56px minmax(0,1fr) 116px; }
+#animInpaintDialog .ain-toolbar { display:flex; align-items:center; justify-content:center; min-width:0; overflow:auto; }
+#animInpaintDialog .ain-preview-footer { min-width:0; min-height:0; overflow:auto; }
+#animInpaintDialog .ain-result-viewport { min-width:0; min-height:0; overflow:hidden; background:#101114; }
+#animInpaintDialog .ain-result-viewport > img { display:block; width:100%; height:100%; object-fit:contain; }
+#animInpaintDialog .ain-result-viewport > img[hidden] { display:none; }
+#animInpaintDialog #ainHistory { height:100%; min-height:0; overflow-x:auto; overflow-y:hidden; align-items:flex-start; }
+#animInpaintDialog #ainHistory button { box-sizing:border-box; height:96px; }
+#animInpaintDialog #ainViewport { min-width:0; }

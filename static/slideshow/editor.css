@@ -28,6 +28,11 @@
     gap: 4px;
 }
 
+#clipMenu button {
+    width: 100%;
+    text-align: left;
+}
+
 
 
 #contextRemove{color:#ffaaaa}#transitionGalleryOpen{width:100%;margin-bottom:12px}#transitionGallery{width:min(720px,94vw);max-height:85vh;background:#20242c;color:#eee;border:1px solid #555;border-radius:8px;padding:16px}#transitionGallery::backdrop{background:#0009}#transitionCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}#transitionCards button{display:flex;flex-direction:column;gap:6px;text-align:left}#transitionCards canvas{width:100%;height:auto}#transitionCards button[aria-pressed=true],#transitionCards button:hover{border-color:#9cc8ff}
