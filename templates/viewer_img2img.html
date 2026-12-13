@@ -5,8 +5,8 @@
     <section class="i2i-preview"><div>再生成結果</div><img id="i2iResult" alt="再生成結果" hidden><div id="i2iActualSeed"></div></section>
     <form id="i2iForm">
       <div class="i2i-settings">
-        <label>プロンプト<textarea name="prompt" rows="6"></textarea></label>
-        <label>ネガティブプロンプト<textarea name="negative_prompt" rows="3"></textarea></label>
+        <label>プロンプト<textarea data-prompt-translate name="prompt" rows="6"></textarea></label>
+        <label>ネガティブプロンプト<textarea data-prompt-translate name="negative_prompt" rows="3"></textarea></label>
         <label>Sampler<select name="sampler_name" required></select></label>
         <label>Scheduler<select name="scheduler" required></select></label>
         <label>Steps<input name="steps" type="number" min="1" max="150" required></label>

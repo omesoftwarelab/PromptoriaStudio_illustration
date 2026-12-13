@@ -11,7 +11,7 @@ window.ViewerImg2Img = (() => {
         return data;
     }
     function controls() {
-        for (const el of form.querySelectorAll('input, textarea, select, button')) el.disabled = busy || !ready;
+        for (const el of form.querySelectorAll('input, textarea, select, button')) if (!el.classList.contains('prompt-translation-toggle')) el.disabled = busy || !ready;
         $('i2iClose').disabled = busy;
         $('i2iDownload').disabled = busy || !resultUrl;
     }

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='viewer/viewer.css') }}">
     <link rel="stylesheet" href="/static/common/background_editor.css">
     <link rel="stylesheet" href="/static/common/img2img.css">
-</head>
+<link rel="stylesheet" href="/static/shared/prompt-translation.css"></head>
 <body>
 
 <header class="topbar">
@@ -92,12 +92,12 @@
 
             <section class="detail-section">
                 <h3>ポジティブプロンプト</h3>
-                <div id="positivePrompt" class="prompt-value"></div>
+                <div id="positivePrompt" data-prompt-translate class="prompt-value"></div>
             </section>
 
             <section class="detail-section">
                 <h3>ネガティブプロンプト</h3>
-                <div id="negativePrompt" class="prompt-value"></div>
+                <div id="negativePrompt" data-prompt-translate class="prompt-value"></div>
             </section>
 
         </div>
@@ -115,5 +115,5 @@
 <script src="/static/viewer/img2img.js"></script>
 <script src="/static/common/background_editor.js"></script>
 <script src="{{ url_for('static', filename='viewer/viewer.js') }}"></script>
-</body>
+<script type="module" src="/static/shared/prompt-translation-page.js"></script></body>
 </html>

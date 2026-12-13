@@ -338,7 +338,7 @@ function referenceCopyButton(text) {
 function preview(url){$('previewImage').src=url;$('preview').showModal();}
 $('closePreview').onclick=()=>$('preview').close();
 async function getImage(source){if(!cache.has(source.id))cache.set(source.id,await imageFrom(source.url));return cache.get(source.id);}
-function renderRefs(){const box=$('refs');box.replaceChildren();for(const r of state.references){const row=el('div');row.className='entry';const img=el('img');img.src=r.url;img.onclick=()=>preview(r.url);const right=el('div');right.append(el('div',r.name));const text=el('textarea');text.value=r.positive;text.readOnly=true;right.append(text,referenceCopyButton(r.positive),button('削除',()=>{state.references=state.references.filter(x=>x!==r);renderRefs();changed();}));row.append(img,right);box.append(row);}}
+function renderRefs(){const box=$('refs');box.replaceChildren();for(const r of state.references){const row=el('div');row.className='entry';const img=el('img');img.src=r.url;img.onclick=()=>preview(r.url);const right=el('div');right.append(el('div',r.name));const text=el('textarea');text.dataset.promptTranslate="";text.value=r.positive;text.readOnly=true;right.append(text,referenceCopyButton(r.positive),button('削除',()=>{state.references=state.references.filter(x=>x!==r);renderRefs();changed();}));row.append(img,right);box.append(row);}}
 function renderSources(){const s=$('sources');s.replaceChildren();for(const src of state.sources){const o=el('option',src.name);o.value=src.id;s.append(o);}s.value=state.selectedSource||'';}
 
 
@@ -467,7 +467,7 @@ async function renderItems(){
                 `${(item.output ?? item.rect).w} × ${(item.output ?? item.rect).h} px`
             ));
             const right=el('div'),ta=el('textarea');
-            ta.value=item.caption;ta.placeholder='個別キャプション';
+            ta.dataset.promptTranslate="";ta.value=item.caption;ta.placeholder='個別キャプション';
             ta.oninput=()=>{item.caption=ta.value;changed();
 
         };

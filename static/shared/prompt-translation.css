@@ -1,0 +1,6 @@
+.prompt-translation-toggle { font-size: 12px; padding: 4px 9px; margin: 3px 0; align-self: flex-end; white-space: nowrap; }
+.prompt-translation-toggle:disabled { opacity: .45; cursor: not-allowed; }
+.prompt-translation-toggle[aria-pressed="true"] { border-color: #526ba8; }
+.prompt-translation-source[hidden], .prompt-translation-preview[hidden] { display: none !important; }
+textarea.prompt-translation-preview { box-sizing: border-box; width: 100%; border-color: #526ba8; background: #181e2a; color: #cbd5e8; }
+div.prompt-translation-preview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
