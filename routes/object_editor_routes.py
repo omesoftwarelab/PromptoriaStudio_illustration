@@ -39,7 +39,7 @@ def run():
             item=images.get(d['id'])
             if item is None: return jsonify(error='画像登録期限切れ'),410
             images[d['id']]=(item[0],time.monotonic())
-        mask=segment(item[0],d['rect'],d['strokes'])
+        mask=segment(item[0],d['rect'],d['strokes'],d.get('lasso'))
         ok,buf=cv.imencode('.png',mask)
         return send_file(io.BytesIO(buf.tobytes()),mimetype='image/png')
     except Exception as e: return jsonify(error=str(e)),400

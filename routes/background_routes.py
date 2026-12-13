@@ -6,6 +6,13 @@ from .object_editor_processing import remove_background
 background_bp = Blueprint('background', __name__, url_prefix='/background')
 work_lock = threading.Lock()
 
+def selection_mask(size):
+    import numpy as np
+    if 'selection' not in request.files: return None
+    with Image.open(request.files['selection'].stream) as im:
+        if im.size != size: raise ValueError('選択範囲のサイズが一致しません。')
+        return np.array(im.convert('RGBA'))[:,:,3]>=128
+
 def process(raw, options):
     with Image.open(io.BytesIO(raw)) as source:
         if source.width * source.height > 16000000:
@@ -15,7 +22,20 @@ def process(raw, options):
     if not 0 <= blur <= 5 or not 0 <= shrink <= 5:
         raise ValueError('輪郭設定は0～5pxです。')
     with work_lock:
-        result = remove_background(image, blur, shrink, options.get('white') == '1')
+        allowed = selection_mask(image.size)
+        if allowed is None:
+            result = remove_background(image, blur, shrink, options.get('white') == '1')
+        else:
+            import cv2 as cv
+            import numpy as np
+            rgba = np.array(image)
+            mask = np.where(allowed & (rgba[:,:,3]>0), cv.GC_PR_FGD, cv.GC_BGD).astype(np.uint8)
+            if not np.any(mask%2) or not np.any(mask%2==0): raise ValueError('前景と背景の両方を指定してください。')
+            cv.grabCut(cv.cvtColor(rgba[:,:,:3],cv.COLOR_RGB2BGR),mask,None,np.zeros((1,65),np.float64),np.zeros((1,65),np.float64),3,cv.GC_INIT_WITH_MASK)
+            rgba[:,:,3] = np.minimum(rgba[:,:,3], (mask%2*255).astype(np.uint8))
+            result = remove_background(Image.fromarray(rgba), blur, shrink, options.get('white') == '1')
+            alpha = np.array(result.getchannel('A')); alpha[~allowed]=0
+            result.putalpha(Image.fromarray(alpha))
     out = io.BytesIO(); result.save(out, 'PNG'); out.seek(0)
     return out
 
@@ -98,6 +118,8 @@ def refine():
         mask[active & (marks[:,:,1]>marks[:,:,0])] = cv.GC_FGD
         mask[active & (marks[:,:,0]>marks[:,:,1])] = cv.GC_BGD
         mask[rgba[:,:,3]==0] = cv.GC_BGD
+        allowed = selection_mask((rgba.shape[1],rgba.shape[0]))
+        if allowed is not None: mask[~allowed]=cv.GC_BGD
         if not np.any(mask%2) or not np.any(mask%2==0): raise ValueError('前景と背景の両方を指定してください。')
         with work_lock:
             cv.grabCut(cv.cvtColor(rgba[:,:,:3],cv.COLOR_RGB2BGR),mask,None,np.zeros((1,65),np.float64),np.zeros((1,65),np.float64),3,cv.GC_INIT_WITH_MASK)
@@ -106,7 +128,9 @@ def refine():
         if not 0<=blur<=5 or not 0<=shrink<=5: raise ValueError('輪郭設定が不正です。')
         if shrink: alpha=cv.erode(alpha,cv.getStructuringElement(cv.MORPH_ELLIPSE,(2*shrink+1,2*shrink+1)))
         if blur: alpha=cv.GaussianBlur(alpha,(2*blur+1,2*blur+1),0)
-        alpha=np.minimum(alpha,rgba[:,:,3]); rgba[:,:,3]=alpha
+        alpha=np.minimum(alpha,rgba[:,:,3]);
+        if allowed is not None: alpha[~allowed]=0
+        rgba[:,:,3]=alpha
         if request.form.get('white')=='1':
             edge=(alpha>0)&(cv.erode(alpha,np.ones((3,3),np.uint8))<255)
             a=np.maximum(alpha[edge].astype(np.float32)/255,.01)[:,None]
