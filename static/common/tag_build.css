@@ -1,0 +1,147 @@
+#tagBuildModal {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.72);
+}
+
+#tagBuildModal[hidden] {
+    display: none;
+}
+
+#tagBuildModal .modal-dialog {
+    width: min(100%, 480px);
+    padding: 22px;
+    border: 1px solid #414754;
+    border-radius: 12px;
+    background: #1b1f27;
+    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.5);
+}
+
+#tagBuildModal .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+#tagBuildModal .modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+#tagBuildModal .modal-close {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #aeb5c2;
+    font-size: 24px;
+    line-height: 1;
+}
+
+#tagBuildModal .tag-build-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid #343944;
+    border-radius: 7px;
+    background: #11141a;
+    font-size: 13px;
+}
+
+#tagBuildModal .tag-build-file span {
+    color: #aeb5c2;
+}
+
+#tagBuildModal .tag-build-file strong {
+    color: #cbd5e8;
+    font-weight: 600;
+    text-align: right;
+}
+
+#tagBuildModal .tag-build-message {
+    min-height: 42px;
+    margin: 16px 0 10px;
+    color: #aeb5c2;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#tagBuildModal .tag-build-message.success {
+    color: #7bd8a5;
+}
+
+#tagBuildModal .tag-build-message.error {
+    color: #ffaaaa;
+}
+
+#tagBuildModal .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+/* タグ辞書構築プログレスバー */
+
+#tagBuildModal .tag-build-progress {
+    margin-top: 18px;
+}
+
+#tagBuildModal .tag-build-progress[hidden] {
+    display: none;
+}
+
+#tagBuildModal .tag-build-progress-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    color: #aeb5c2;
+    font-size: 12px;
+}
+
+#tagBuildModal .tag-build-progress-info strong {
+    color: #e8eaf0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+#tagBuildModal .tag-build-progress-track {
+    width: 100%;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: #11141a;
+    border: 1px solid #343944;
+}
+
+#tagBuildModal .tag-build-progress-bar {
+    width: 0;
+    height: 100%;
+    border-radius: 6px;
+    background: #6b91d4;
+    transition: width 0.2s ease;
+}
+
+#tagBuildModal .tag-build-progress p {
+    margin: 7px 0 0;
+    color: #9299a7;
+    font-size: 12px;
+}
+
+
+
+#tagBuildModal .modal-dialog{max-height:90dvh;overflow:auto;margin:0;color:#e8eaf0;box-sizing:border-box}#tagBuildModal .tag-build-guide{font-size:13px;line-height:1.6;padding-left:20px}

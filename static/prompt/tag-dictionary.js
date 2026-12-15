@@ -7,25 +7,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const showNsfwCheckbox = document.getElementById("showNsfwTags");
     const dictionaryTab = document.querySelector('[data-support-tab="tag-dictionary"]');
 
-    const hamburgerButton = document.getElementById("hamburgerButton");
-    const hamburgerMenu = document.getElementById("hamburgerMenu");
-    const openTagBuildModal = document.getElementById("openTagBuildModal");
-
-    const tagBuildModal = document.getElementById("tagBuildModal");
-    const closeTagBuildModal = document.getElementById("closeTagBuildModal");
-    const tagSourceStatus = document.getElementById("tagSourceStatus");
-    const tagProcessedStatus = document.getElementById("tagProcessedStatus");
-    const tagBuildMessage = document.getElementById("tagBuildMessage");
-    const buildTagDictionaryButton = document.getElementById("buildTagDictionaryButton");
-    const tagBuildProgress = document.getElementById("tagBuildProgress");
-    const tagBuildProgressCount = document.getElementById("tagBuildProgressCount");
-    const tagBuildProgressPercent = document.getElementById("tagBuildProgressPercent");
-    const tagBuildProgressBar = document.getElementById("tagBuildProgressBar");
-    const tagBuildProgressStage = document.getElementById("tagBuildProgressStage");
-
-    let progressTimer = null;
-
-
     if (!searchInput || !categorySelect || !resultsContainer) {
         return;
     }
@@ -33,8 +14,6 @@ document.addEventListener("DOMContentLoaded", () => {
     let tags = [];
     let loaded = false;
     let loading = false;
-    let processedAvailable = false;
-    let sourceAvailable = false;
 
     const categories = {
         0: "General",
@@ -45,278 +24,25 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     // ------------------------------------------
-    // ハンバーガーメニュー
-    // ------------------------------------------
-
-    function closeHamburgerMenu() {
-        hamburgerMenu.hidden = true;
-        hamburgerButton.setAttribute("aria-expanded", "false");
-    }
-
-    hamburgerButton?.addEventListener("click", () => {
-        const willOpen = hamburgerMenu.hidden;
-
-        hamburgerMenu.hidden = !willOpen;
-        hamburgerButton.setAttribute(
-            "aria-expanded",
-            String(willOpen)
-        );
-    });
-
-    document.addEventListener("click", event => {
-        if (
-            hamburgerMenu &&
-            hamburgerButton &&
-            !hamburgerMenu.contains(event.target) &&
-            !hamburgerButton.contains(event.target)
-        ) {
-            closeHamburgerMenu();
-        }
-    });
-
-    // ------------------------------------------
-    // モーダル
-    // ------------------------------------------
-
-    function setBuildMessage(message, type = "") {
-        tagBuildMessage.textContent = message;
-        tagBuildMessage.className = "tag-build-message";
-
-        if (type) {
-            tagBuildMessage.classList.add(type);
-        }
-    }
-
-    async function refreshTagDictionaryStatus() {
-        tagSourceStatus.textContent = "確認中...";
-        tagProcessedStatus.textContent = "確認中...";
-        buildTagDictionaryButton.disabled = true;
-
-        try {
-            const response = await fetch("/api/tag-dictionary/status");
-
-            if (!response.ok) {
-                throw new Error("ファイル状態を取得できませんでした。");
-            }
-
-            const data = await response.json();
-
-            sourceAvailable = data.source_available;
-            processedAvailable = data.processed_available;
-
-            tagSourceStatus.textContent = sourceAvailable
-                ? "配置済み"
-                : "未配置";
-
-            tagProcessedStatus.textContent = processedAvailable
-                ? "構築済み"
-                : "未構築";
-
-            buildTagDictionaryButton.disabled = !sourceAvailable;
-
-            buildTagDictionaryButton.textContent = processedAvailable
-                ? "データを再構築"
-                : "データを構築";
-
-            if (!sourceAvailable) {
-                setBuildMessage(
-                    "usr-data/tags/にtags.jsonを入れてください。",
-                    "error"
-                );
-            } else if (processedAvailable) {
-                setBuildMessage(
-                    "処理済みデータが存在します。再構築すると上書きされます。"
-                );
-            } else {
-                setBuildMessage(
-                    "構築ボタンを押すと、本アプリ用のデータを生成します。"
-                );
-            }
-
-        } catch (error) {
-            console.error(error);
-            setBuildMessage(error.message, "error");
-        }
-    }
-
-    async function showTagBuildModal() {
-        tagBuildModal.hidden = false;
-        closeHamburgerMenu();
-
-        await refreshTagDictionaryStatus();
-    }
-
-    function hideTagBuildModal() {
-        tagBuildModal.hidden = true;
-    }
-
-    openTagBuildModal?.addEventListener("click", showTagBuildModal);
-    closeTagBuildModal?.addEventListener("click", hideTagBuildModal);
-
-
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-            hideTagBuildModal();
-            closeHamburgerMenu();
-        }
-    });
-
-    // ------------------------------------------
-    // 構築進捗の取得
-    // ------------------------------------------
-
-    function stopProgressPolling() {
-        if (progressTimer !== null) {
-            clearInterval(progressTimer);
-            progressTimer = null;
-        }
-    }
-
-    function updateProgressDisplay(data) {
-        const total = Number(data.total) || 0;
-        const processed = Number(data.processed) || 0;
-        const progress = Number(data.progress) || 0;
-
-        tagBuildProgress.hidden = false;
-
-        tagBuildProgressCount.textContent =
-            `${processed.toLocaleString()} / ${total.toLocaleString()} 件`;
-
-        tagBuildProgressPercent.textContent = `${progress}%`;
-
-        tagBuildProgressBar.style.width =
-            `${Math.min(100, Math.max(0, progress))}%`;
-
-        tagBuildProgressStage.textContent = data.stage || "";
-    }
-
-    async function fetchBuildProgress() {
-        try {
-            const response = await fetch("/api/tag-dictionary/progress");
-
-            if (!response.ok) {
-                throw new Error("進捗情報を取得できませんでした。");
-            }
-
-            const data = await response.json();
-
-            updateProgressDisplay(data);
-
-            if (data.running) {
-                return;
-            }
-
-            stopProgressPolling();
-
-            buildTagDictionaryButton.disabled = !sourceAvailable;
-
-            if (data.completed) {
-                setBuildMessage(
-                    `構築が完了しました。\n` +
-                    `総タグ数：${data.total.toLocaleString()}件\n`,
-                    "success"
-                );
-
-                loaded = false;
-                tags = [];
-
-                await refreshTagDictionaryStatus();
-
-                // 完了時の進捗表示を維持
-                updateProgressDisplay(data);
-
-            } else if (data.error) {
-                setBuildMessage(data.error, "error");
-            }
-
-        } catch (error) {
-            console.error(error);
-            stopProgressPolling();
-            buildTagDictionaryButton.disabled = !sourceAvailable;
-            setBuildMessage(error.message, "error");
-        }
-    }
-
-    function startProgressPolling() {
-        stopProgressPolling();
-
-        tagBuildProgress.hidden = false;
-
-        progressTimer = setInterval(fetchBuildProgress, 1000);
-
-        fetchBuildProgress();
-    }
-
-    // ------------------------------------------
-    // タグ辞書の構築
-    // ------------------------------------------
-
-    buildTagDictionaryButton?.addEventListener("click", async () => {
-        if (!sourceAvailable) {
-            return;
-        }
-
-        if (
-            processedAvailable &&
-            !confirm(
-                "処理済みタグ辞書を上書きします。\nよろしいですか？"
-            )
-        ) {
-            return;
-        }
-
-        buildTagDictionaryButton.disabled = true;
-
-        tagBuildProgress.hidden = false;
-        updateProgressDisplay({
-            total: 0,
-            processed: 0,
-            progress: 0,
-            stage: "開始準備中"
-        });
-
-        setBuildMessage("タグ辞書を構築しています。");
-
-        try {
-            const response = await fetch("/api/tag-dictionary/build", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    overwrite: processedAvailable
-                })
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(
-                    data.error || "タグ辞書の構築を開始できませんでした。"
-                );
-            }
-
-            startProgressPolling();
-
-        } catch (error) {
-            console.error(error);
-            buildTagDictionaryButton.disabled = !sourceAvailable;
-            setBuildMessage(error.message, "error");
-        }
-    });
-
-    // ------------------------------------------
     // タグ辞書読み込み
     // ------------------------------------------
 
+    let dictionaryRevision=0;
+    window.addEventListener("storage", event=>{
+        if(event.key!=="studio-tag-dictionary-revision")return;
+        dictionaryRevision++;loaded=false;tags=[];
+        resultsContainer.textContent="タグ辞書を更新しています。";
+        loadDictionary();
+    });
     async function loadDictionary() {
         if (loaded || loading) return;
 
+        const revision=dictionaryRevision;
         loading = true;
         resultsContainer.textContent = "タグ辞書を読み込んでいます。";
 
         try {
-            const response = await fetch("/api/tag-dictionary");
+            const response = await fetch("/api/tag-dictionary", {cache:"no-store"});
 
             const data = await response.json();
 
@@ -330,6 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error("JSONの形式が正しくありません。");
             }
 
+            if(revision!==dictionaryRevision)return;
             tags = data;
             loaded = true;
 
@@ -344,6 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } finally {
             loading = false;
+            if(revision!==dictionaryRevision)loadDictionary();
         }
     }
 

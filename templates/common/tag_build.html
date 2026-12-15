@@ -1,0 +1,63 @@
+<div id="tagBuildModal" class="modal-overlay" hidden>
+    <section
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tagBuildTitle"
+    >
+        <div class="modal-header">
+            <h2 id="tagBuildTitle">タグ辞書データの構築</h2>
+            <button
+                type="button"
+                id="closeTagBuildModal"
+                class="modal-close"
+                aria-label="閉じる"
+            >×</button>
+        </div>
+
+        <p class="hint">
+            usr-data/tags/tags.jsonから、本アプリ用のデータを生成します。
+            元ファイルは変更されません。
+        </p>
+
+        <ol class="tag-build-guide"><li>利用規約・ライセンスを確認し、対応するタグデータ（tags.json）を入手してください。タグデータは同梱されていません。</li><li>アプリの usr-data/tags/ フォルダに tags.json を配置してください。</li><li>「データを構築」を押してください。</li></ol>
+        <div class="tag-build-file">
+            <span>元データ</span>
+            <strong id="tagSourceStatus">確認中...</strong>
+        </div>
+
+        <div class="tag-build-file">
+            <span>処理済みデータ</span>
+            <strong id="tagProcessedStatus">確認中...</strong>
+        </div>
+
+        <p id="tagBuildMessage" class="tag-build-message">
+            データの状態を確認しています。
+        </p>
+
+        <div id="tagBuildProgress" class="tag-build-progress" hidden>
+            <div class="tag-build-progress-info">
+                <span id="tagBuildProgressCount">0 / 0 件</span>
+                <strong id="tagBuildProgressPercent">0%</strong>
+            </div>
+
+            <div class="tag-build-progress-track">
+                <div
+                    id="tagBuildProgressBar"
+                    class="tag-build-progress-bar"
+                    style="width: 0%"
+                ></div>
+            </div>
+
+            <p id="tagBuildProgressStage">開始準備中</p>
+        </div>
+
+        <div class="modal-actions">
+            <button type="button" id="buildTagDictionaryButton"
+                    class="button primary" disabled>
+                データを構築
+            </button>
+        </div>
+    </section>
+</div>
+

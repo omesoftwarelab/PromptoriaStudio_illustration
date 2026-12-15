@@ -161,6 +161,10 @@ def app_settings():
 
 app.config["APP_CONFIG"] = CONFIG
 app.config["SAVE_APP_CONFIG"] = save_config
+app.config["CONFIG_LOCK"] = CONFIG_LOCK
+app.config["TAILSCALE_IPV4"] = tailscale_ipv4
+from routes.start_routes import start_bp
+app.register_blueprint(start_bp)
 
 app.register_blueprint(translation_bp)
 app.register_blueprint(lora_bp)
@@ -229,12 +233,12 @@ def init_history_db():
 init_history_db()
 
 
-@app.get("/")
-def index():
+@app.get("/prompt/")
+def prompt_editor():
 
 
     return render_template(
-        "index.html",
+        "prompt_editor.html",
         selected_model="anima"
     )
 

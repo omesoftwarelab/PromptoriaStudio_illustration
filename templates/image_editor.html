@@ -8,9 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Dela+Gothic+One&family=DotGothic16&family=Kiwi+Maru:wght@500&family=Kosugi+Maru&family=M+PLUS+1p:wght@700;900&family=Montserrat:wght@800&family=Pacifico&family=Potta+One&family=Shippori+Mincho:wght@700&family=Yuji+Boku&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
-</head>
+<link rel="stylesheet" href="/static/common/navigation.css"></head>
 <body>
-<header class="topbar">
+<header class="studio-header studio-image-editor topbar">{% include "common/navigation.html" %}
   <strong>ImageEditor</strong>
   <div class="actions">
     <button id="undoButton" disabled>↶ 戻す</button>
@@ -496,5 +496,5 @@
 
 <script src="{{ url_for('static', filename='image_editor/js/app.js') }}"></script>
 
-</body>
+<script src="/static/common/navigation.js"></script></body>
 </html>

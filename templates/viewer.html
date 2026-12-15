@@ -9,10 +9,10 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='viewer/viewer.css') }}">
     <link rel="stylesheet" href="/static/common/background_editor.css">
     <link rel="stylesheet" href="/static/common/img2img.css">
-<link rel="stylesheet" href="/static/shared/prompt-translation.css"></head>
+<link rel="stylesheet" href="/static/shared/prompt-translation.css"><link rel="stylesheet" href="/static/common/navigation.css"></head>
 <body>
 
-<header class="topbar">
+<header data-studio-sticky class="studio-header studio-viewer topbar">{% include "common/navigation.html" %}
     <h1>画像ビューワー</h1>
 
     <div class="actions">
@@ -115,5 +115,5 @@
 <script src="/static/shared/forge-image-size.js"></script><script src="/static/viewer/img2img.js"></script>
 <script src="/static/common/background_editor.js"></script>
 <script src="{{ url_for('static', filename='viewer/viewer.js') }}"></script>
-<script type="module" src="/static/shared/prompt-translation-page.js"></script></body>
+<script type="module" src="/static/shared/prompt-translation-page.js"></script><script src="/static/common/navigation.js"></script></body>
 </html>

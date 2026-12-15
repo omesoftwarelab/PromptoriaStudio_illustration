@@ -6,11 +6,11 @@
     <title>キャラLoRA用のデータ作成</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='lora/style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='shared/ui.css') }}">
-<link rel="stylesheet" href="/static/shared/prompt-translation.css"></head>
+<link rel="stylesheet" href="/static/shared/prompt-translation.css"><link rel="stylesheet" href="/static/common/navigation.css"></head>
 
 <body>
 
-<header>
+<header data-studio-sticky class="studio-header studio-lora-editor">{% include "common/navigation.html" %}
     <h1>キャラLoRA用のデータ作成</h1>
 
     <div class="toolbar">
@@ -250,5 +250,5 @@
 <script defer src="{{ url_for('static', filename='lora/support.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='lora/app.js') }}"></script>
 
-<script type="module" src="/static/shared/prompt-translation-page.js"></script></body>
+<script type="module" src="/static/shared/prompt-translation-page.js"></script><script src="/static/common/navigation.js"></script></body>
 </html>

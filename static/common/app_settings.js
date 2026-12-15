@@ -10,8 +10,6 @@
     return data;
   }
   get('openAppSettings').addEventListener('click', async () => {
-    get('hamburgerMenu').hidden = true;
-    get('hamburgerButton').setAttribute('aria-expanded','false');
     dialog.showModal(); save.disabled = true; busy = true; message.textContent = '';
     try {
       const data = await api();

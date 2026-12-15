@@ -8,14 +8,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     const searchInput = $("tagDictionarySearch"), categorySelect = $("tagDictionaryCategory"), resultsContainer = $("tagDictionaryResults"), showNsfwCheckbox = $("showNsfwTags");
     let tags = [], loaded = false, loading = false;
     const categories = {0:"General",1:"Artist",3:"Copyright",4:"Character",5:"Meta"};
+    let dictionaryRevision=0;
+    window.addEventListener("storage", event=>{
+        if(event.key!=="studio-tag-dictionary-revision")return;
+        dictionaryRevision++;loaded=false;tags=[];
+        resultsContainer.textContent="タグ辞書を更新しています。";
+        loadDictionary();
+    });
     async function loadDictionary() {
         if (loaded || loading) return;
 
+        const revision=dictionaryRevision;
         loading = true;
         resultsContainer.textContent = "タグ辞書を読み込んでいます。";
 
         try {
-            const response = await fetch("/api/tag-dictionary");
+            const response = await fetch("/api/tag-dictionary", {cache:"no-store"});
 
             const data = await response.json();
 
@@ -29,6 +37,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 throw new Error("JSONの形式が正しくありません。");
             }
 
+            if(revision!==dictionaryRevision)return;
             tags = data;
             loaded = true;
 
@@ -43,6 +52,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         } finally {
             loading = false;
+            if(revision!==dictionaryRevision)loadDictionary();
         }
     }
 
