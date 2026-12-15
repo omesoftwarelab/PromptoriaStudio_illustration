@@ -1,5 +1,5 @@
 window.EditorCanvas = (() => {
-  const canvas = document.getElementById("editorCanvas");
+  const canvas = document.getElementById("editorCanvas") || document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   let background = null;
 
@@ -1728,6 +1728,7 @@ window.EditorCanvas = (() => {
 
   return {
     canvas,
+    drawLayer,
     setBackground,
     backgroundData,
     draw,

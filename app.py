@@ -498,6 +498,8 @@ FORGE_GENERATION_LOCK = threading.Lock()
 app.config["FORGE_GENERATION_LOCK"] = FORGE_GENERATION_LOCK
 from routes.prompt_list_routes import bp as prompt_list_bp
 app.register_blueprint(prompt_list_bp)
+from routes.manga_routes import bp as manga_bp
+app.register_blueprint(manga_bp)
 
 
 def get_forge_base_url() -> str:

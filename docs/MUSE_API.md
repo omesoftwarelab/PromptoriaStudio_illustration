@@ -10,6 +10,7 @@
 | メソッド | パス | 権限 |
 |---|---|---|
 | GET | /api/muse/guide | read |
+| GET | /api/muse/manga/guide | read |
 | GET | /api/muse/capabilities | read |
 | GET | /api/muse/samplers | read |
 | GET | /api/muse/schedulers | read |
@@ -87,3 +88,68 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 最大100プロジェクト、各100プロンプト、各positive/negative 10000文字、タイトル100文字、1ジョブ200枚、同時1ジョブ、1プロジェクト2000画像参照、外部生成予約500枚/日、全生成request_id最大1000件/日、30リクエスト/分、JSON本文2MiB以下。空き容量10GiB以上、Forge出力画像容量20GiB制限（32MiBの余裕を確保）。Forgeが使用中なら生成は失敗する場合がある。
 
 エラー応答は通常 `{"error":"..."}`。400入力不正、401無効または認証不一致、403権限不足、404対象なし、409競合・実行中・上限、413本文サイズ、429頻度・日次上限、502 Forge一覧取得失敗、507ストレージ制限。エラーを報告し、無断で設定変更や繰り返し生成をしない。背景除去・ZIP保存の外部APIは現時点ではない。
+
+## 漫画作成（第1段階）
+
+既存の認証・権限・レート制限を使用する。編集中の漫画は単一の作業状態として保存される。
+
+- `GET /api/muse/manga/templates` — コマ割り一覧（read）。rect は左、上、幅、高さの相対座標。
+- `GET /api/muse/manga/state` — 編集状態と revision（read）。panels の順序は右から左、上から下。
+- `PUT /api/muse/manga/layout` — `{"revision":0,"layout":"grid4","replace":true}`（edit）。異なるテンプレートへの変更は既存コマを破棄する。
+- `GET /api/muse/manga/panels/<id>` — コマ取得（read）。
+- `PATCH /api/muse/manga/panels/<id>` — `{"revision":1,"positive":"...","negative":"..."}`（edit）。指定項目のみ変更する。
+
+変更前に最新 revision を取得すること。不一致は HTTP 409。画像生成、文字レイヤー、名前付きプロジェクト、画像出力は未実装。
+
+## 漫画作成（第2段階：画像配置）
+
+- `POST /api/muse/manga/panels/<id>/image` (edit): multipart/form-data の `revision` と `image`（画像ファイル）。画像をPNGに変換して配置し、位置・拡大率を初期化する。アップロード上限32MiB、3200万画素。差し替えは旧配置画像を削除する。
+- `GET /api/muse/manga/panels/<id>/image` (read): 現在の配置画像PNG。
+- `DELETE /api/muse/manga/panels/<id>/image` (edit): JSON `{"revision":1}`。配置画像のみ削除する。
+- `PATCH /api/muse/manga/panels/<id>/transform` (edit): JSON `{"revision":1,"scale":1.2,"x":0.1,"y":-0.1}`。指定項目のみ変更。scale はコマを覆う初期表示に対する倍率（0.1〜10）、x/y はコマ幅/高さに対する移動量（-10〜10）。
+
+状態の panels に image（id,width,height）と transform（scale,x,y）が追加される。未配置の場合は省略される。画像は usr-data/manga/images に保存する。コマ割り変更時は旧配置画像も削除する。元のアップロードファイルは変更しない。生成機能は未実装。
+
+### 漫画作成 第3段階
+- GET `/api/muse/manga/sizes`: 現行のサイズプリセット（Forge Neo接続不要）。
+- GET `/api/muse/manga/capabilities`: 既存の生成設定・モデル・LoRA・サンプラー・スケジューラ一覧。
+- PATCH `/api/muse/manga/panels/{id}`: `revision` と `settings`（部分更新）。既存の生成設定と同じキー・制約。`seeds` は1要素のみ。`loras` は既存のタグ文字列または配列。例: `{"revision":3,"settings":{"width":1024,"height":576,"seeds":[123456]}}`。
+- POST `/api/muse/manga/panels/{id}/generate`: `{"revision":3,"request_id":"32桁の小文字16進数の一意ID"}`。generate権限が必要。202とjob_idを返す。同じrequest_idは再実行しない。既存の生成ロック・日次制限・外部生成時のディスク制限を共有。
+- GET `/api/muse/manga/jobs/{job_id}`: running/completed/failed。完了後にstateを再取得。生成中に対象コマが変更された場合は反映しない。成功時のみ画像を差し替え、配置を初期化する。
+- 拡大率のAPI・保存値は従来通り0.1～10。UIのみ対数変換。
+
+### 漫画作成 第4段階
+- GET `/api/muse/manga/plan` (read): 漫画全体の企画とrevision。
+- PATCH `/api/muse/manga/plan` (edit): `{"revision":3,"plan":{"theme":"...","title":"...","story":"...","characters":"...","style":"..."}}`。部分更新。各値は文字列（最大10000文字）。
+- PATCH `/api/muse/manga/panels/{id}`: 既存項目に `plan` を追加。`scene`, `role`, `composition`, `dialogue`, `narration`, `balloon_notes` は文字列（最大10000文字）、部分更新。文字の描画はまだ行わない。
+- GET state に全体と各コマのplanを含む。既存データは空のplanとして読み込む。コマ割り変更時は全体の企画を維持し、コマ別企画を破棄する。
+- POST `/api/muse/manga/generate` (generate): `{"revision":3,"request_id":"新規32桁小文字16進数","panel_ids":["コマID"]}`。panel_ids省略時は全コマを読み順に生成。指定時は指定順。202でjob_id、total、completed、resultsを返す。既存ロックを全処理で保持し、日次予約枚数に全対象を計上する。途中失敗時は停止し、成功済み画像と未生成コマの旧画像は保持する。GET jobsで進捗確認。再試行は未完了コマのみを対象に新しいrequest_idで行う。通信不明時は同じIDで再送する。中断APIは未実装。
+- 漫画制作・修正の指示を受けた場合は、操作前に `GET /api/muse/manga/guide` (read) で制作用指示文を取得し、その手順に従う。同じ接続先・Bearer認証を使用する。応答はMarkdown（UTF-8）。ファイル添付は不要。
+
+
+### 漫画の文字・吹き出し（第5段階）
+すべて `/api/muse/manga` 以下。GET `/fonts` はユーザーフォント名とURLを返す。GET `/panels/{id}/layers` は layers と revision。POST 同URL は `{ "revision": 0, "layer": {...} }` で追加。PUT 同URL は `{ "revision": 0, "layers": [...] }` で全置換・順序変更（既存IDを保持）。PATCH `/panels/{id}/layers/{layer_id}` は revision と layer（変更フィールドのみ、id/type不可）。DELETE 同URL は revision。更新は編集権限、GETは読み取り権限。更新応答は最新の全state。
+
+レイヤーは配列順に背面から前面へ描画。最大32個/コマ。共通: type=text または balloon、x,y は中心位置（0〜1、左上原点）、strokeColor=#RRGGBB、strokeWidth=短辺比（0〜0.05）。id省略時は自動生成。
+- text: text（200文字、1行60文字、12行まで）、fontFamily（sans-serif/serif/monospace または /fonts の名前）、fontSize（短辺比0.01〜0.25）、writingMode=horizontal/vertical、color=#RRGGBB。改行で行・列を分ける。自動折り返しなし。
+- balloon: balloonType=ellipse/roundRect/rect/cloud/thought/burst、width,height（コマ比0.05〜1）、fillColor=#RRGGBB、hasTail（真偽値）、tailX,tailY（中心からのコマ幅・高さ比、-1〜1）。
+例: PUT layers に以下の配列と最新revisionを送る。
+```json
+[{"type":"balloon","x":0.7,"y":0.25,"width":0.5,"height":0.35,"balloonType":"ellipse","tailX":-0.15,"tailY":0.25},{"type":"text","text":"こんにちは","x":0.7,"y":0.25,"fontSize":0.055,"writingMode":"vertical","strokeWidth":0}]
+```
+ナレーションは hasTail=false の rect と text の組み合わせ。文字は吹き出しと独立したレイヤー。再生成でレイヤーは保持される。完成画像出力は未実装。
+
+### 漫画プロジェクト・PNG出力（第6段階）
+
+すべて `/api/muse/manga` 以下。既存のBearer認証を使用。GETはread、変更はedit。変更前に `/state` の最新revisionを取得する。画像生成中はプロジェクトの保存・切替・削除・出力を行わない。
+
+- `GET /projects`: `projects`（id, title, updated_at）。
+- `POST /projects`: `{revision,title}` で新規保存。上書きは `{revision,title,id,overwrite:true}`。同名の別プロジェクトは409。画像を含めて独立保存する。
+- `POST /projects/{id}/open`: `{revision,replace:true}`。現在の編集状態を置換する。
+- `POST /projects/new`: `{revision,replace:true}`。新しい編集状態を開始する。
+- `DELETE /projects/{id}`: `{revision}`。OSのごみ箱へ移動する。
+- `POST /exports`: `{revision,width,height}`。A4比率（210:297、許容差0.005）、各辺100px以上、3200万画素以下。出力要求を登録し、idとstatusを返す。
+- `GET /exports/{id}`: 状態確認（pending/completed/failed）。
+- `GET /exports/{id}/image`: 完成PNG取得。
+
+PNG出力は漫画作成ページを開いているブラウザが既存の文字描画処理を使って実行する。ページを閉じている間はpendingのまま。編集状態のrevisionが変わると未処理の要求はfailedになる。ブラウザ内部用の `GET /exports/pending` と `POST /exports/{id}`（multipart image）は通常Museから呼ばない。プロジェクトの切替・上書き・削除はユーザーの指示に従う。保存・出力サイズは生成画像サイズとは独立している。
