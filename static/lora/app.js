@@ -364,7 +364,12 @@ for (const key of STATE_FIELDS) {
 for (const [fieldId, buttonId] of PROMPT_FIELDS) {
     const b = $(buttonId);
     b.onclick = () => {
-        if (!busy) copyText(state[fieldId], b).catch(report);
+        if (!busy) {
+            const label = b.textContent.trim().replace(/^\d+\.\s*/, '');
+            copyText(state[fieldId], b).then(() => {
+                $('status').textContent = `${label}をコピーしました。`;
+            }).catch(report);
+        }
     };
 }
 
@@ -610,3 +615,23 @@ $('confirmOpen').onclick = run(async () => {
 
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 render().catch(report);
+
+$('trainLora').onclick=()=>{if(dirty||!savedTitle){alert("先にプロジェクトを保存してください。");return;}window.StudioTabs.open("/lora-training/?project="+encodeURIComponent(savedTitle));};
+
+// AIへの依頼方法は画面の表示だけを切り替える。
+(() => {
+    const key = 'promptoria.lora.requestMode';
+    let mode = 'muse';
+    try { if (localStorage.getItem(key) === 'manual') mode = 'manual'; } catch (_) {}
+    function setMode(next) {
+        const manual = next === 'manual';
+        $('loraManualMessages').hidden = !manual;
+        $('loraMuseMessages').hidden = manual;
+        $('loraModeMuse').setAttribute('aria-pressed', String(!manual));
+        $('loraModeManual').setAttribute('aria-pressed', String(manual));
+        try { localStorage.setItem(key, next); } catch (_) {}
+    }
+    $('loraModeMuse').addEventListener('click', () => setMode('muse'));
+    $('loraModeManual').addEventListener('click', () => setMode('manual'));
+    setMode(mode);
+})();

@@ -18,7 +18,7 @@
         <button id="new">新規作成</button>
         <button id="open">開く</button>
         <button id="save">保存</button>
-        <button id="download">ダウンロード</button>
+        <button id="trainLora" type="button">LoRA学習</button><button id="download">ダウンロード</button>
         <span id="status">未保存</span>
     </div>
 </header>
@@ -42,7 +42,11 @@
         <section>
             <h2>LoRA作成用プロンプト</h2>
 
-            <div class="lora-message-buttons">
+            <div class="lora-request-mode" role="group" aria-label="AIへの依頼方法">
+                <button type="button" id="loraModeMuse" aria-pressed="true">Museに一括依頼</button>
+                <button type="button" id="loraModeManual" aria-pressed="false">外部AIに画像・キャプションの作成を個別に依頼する</button>
+            </div>
+            <div class="lora-message-buttons" id="loraManualMessages" hidden>
                 <button type="button" id="copyPromptImageA">1. イラスト集Aの生成メッセージ</button>
                 <button type="button" id="copyPromptCaptionA">2. キャプションAの生成メッセージ</button>
                 <button type="button" id="copyPromptImageB">3. イラスト集Bの生成メッセージ</button>
@@ -51,6 +55,8 @@
                 <button type="button" id="copyPromptCaptionC">6. キャプションCの生成メッセージ</button>
                 <button type="button" id="copyPromptImageD">7. イラスト集Dの生成メッセージ</button>
                 <button type="button" id="copyPromptCaptionD">8. キャプションDの生成メッセージ</button>
+            </div>
+            <div id="loraMuseMessages" class="lora-muse-message">
                 <button type="button" id="museLoraMessage">MuseへのキャラLoRA一括指示メッセージ</button>
             </div>
         </section>

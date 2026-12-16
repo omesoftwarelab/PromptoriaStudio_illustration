@@ -18,6 +18,7 @@ import os
 from urllib.request import build_opener, ProxyHandler
 import requests
 import sqlite3
+import logging
 
 from pathlib import Path
 from typing import Any
@@ -79,9 +80,20 @@ TAG_BUILD_STATUS = {
 app = Flask(__name__)
 
 
+class WaitressQueueFilter(logging.Filter):
+    def filter(self, record):
+        return not record.getMessage().startswith(
+            "Task queue depth is "
+        )
+
+
+logging.getLogger("waitress.queue").addFilter(
+    WaitressQueueFilter()
+)
+
 def update_background_busy():
     from routes import animation_routes, slideshow_routes, manga_routes, prompt_list_routes
-    if TAG_BUILD_STATUS.get("running") or manga_routes.ACTIVE_JOB or prompt_list_routes.ACTIVE:
+    if lora_training_active() or TAG_BUILD_STATUS.get("running") or manga_routes.ACTIVE_JOB or prompt_list_routes.ACTIVE:
         return True
     for module in (animation_routes, slideshow_routes):
         with module.lock:
@@ -520,6 +532,8 @@ FORGE_GENERATION_LOCK = threading.Lock()
 app.config["FORGE_GENERATION_LOCK"] = FORGE_GENERATION_LOCK
 from routes.prompt_list_routes import bp as prompt_list_bp
 app.register_blueprint(prompt_list_bp)
+from routes.lora_training import bp as lora_training_bp, active as lora_training_active
+app.register_blueprint(lora_training_bp)
 from routes.manga_routes import bp as manga_bp
 app.register_blueprint(manga_bp)
 

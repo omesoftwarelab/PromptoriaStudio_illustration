@@ -347,61 +347,8 @@ def image_items():
 
 
 def select_folder() -> str:
-    """
-    エクスプローラー形式のフォルダ選択ダイアログを開く。
-    """
-
-    script = r"""
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-
-Add-Type -AssemblyName System.Windows.Forms
-
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-
-$dialog.Title = "画像フォルダを選択してください"
-$dialog.Filter = "Folders|*.folder"
-$dialog.ValidateNames = $false
-$dialog.CheckFileExists = $false
-$dialog.CheckPathExists = $true
-$dialog.Multiselect = $false
-$dialog.AutoUpgradeEnabled = $true
-$dialog.FileName = "フォルダを選択"
-
-try {
-    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-        $path = [System.IO.Path]::GetDirectoryName($dialog.FileName)
-
-        if ([System.IO.Directory]::Exists($path)) {
-            [Console]::Write($path)
-        }
-    }
-}
-finally {
-    $dialog.Dispose()
-}
-"""
-
-    result = subprocess.run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-STA",
-            "-Command",
-            script
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300
-    )
-
-    if result.returncode != 0:
-        raise RuntimeError(
-            result.stderr.strip() or "フォルダ選択に失敗しました。"
-        )
-
-    return result.stdout.strip()
+    from routes.native_dialog import choose_path
+    return choose_path(get_config().get('viewer_output_dir', ''), title='画像フォルダを選択してください')
 
 
 @viewer_bp.get("/")
@@ -425,6 +372,9 @@ def api_images():
 
 @viewer_bp.post("/api/select-folder")
 def api_select_folder():
+    from routes.prompt_list_routes import local
+    if not local() or (request.headers.get('Origin') and request.headers['Origin'] != request.host_url.rstrip('/')):
+        return jsonify(error='ローカル管理画面からのみ操作できます。'), 403
     try:
         selected = select_folder()
 
@@ -441,9 +391,9 @@ def api_select_folder():
             }), 400
 
         config = get_config()
-        config["viewer_output_dir"] = str(folder)
-
-        current_app.config["SAVE_APP_CONFIG"]()
+        with current_app.config["CONFIG_LOCK"]:
+            config["viewer_output_dir"] = str(folder)
+            current_app.config["SAVE_APP_CONFIG"]()
 
         return jsonify({
             "success": True,
