@@ -45,7 +45,7 @@ action('museMessage', async () => {
     if (!c.permissions.includes('read')) throw Error('Muse APIの読み取り権限を有効にしてください。');
     const url = c.url.replace(/\/$/, '');
     if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url)) throw Error('Museから接続できるよう、設定画面でTailscaleを有効にしてアプリを再起動してください。');
-    const message = `Promptoria Studioの外部操作APIに接続してください。
+    const message = `Promptoria Studio illustrationの外部操作APIに接続してください。
 接続先: ${url}
 認証: Authorization: Bearer ${c.token}
 許可された権限: ${c.permissions.join(', ')}

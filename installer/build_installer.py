@@ -15,11 +15,17 @@ ROOT = Path(__file__).resolve().parent.parent
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('version', help='vX.Y.Z')
-    p.add_argument('--iscc', type=Path, default=Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Inno Setup 6' / 'ISCC.exe')
+    p.add_argument('--iscc', type=Path, default=None)
     a = p.parse_args()
     if not re.fullmatch(r'v\d+\.\d+\.\d+', a.version):
         p.error('Expected vX.Y.Z')
-    if not a.iscc.is_file():
+    if a.iscc is None:
+        roots = [Path(os.environ[key]) for key in ('ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)') if os.environ.get(key)]
+        if os.environ.get('LOCALAPPDATA'):
+            roots.insert(0, Path(os.environ['LOCALAPPDATA']) / 'Programs')
+        candidates = [root / 'Inno Setup 7' / 'ISCC.exe' for root in roots]
+        a.iscc = next((path for path in candidates if path.is_file()), None)
+    if a.iscc is None or not a.iscc.is_file():
         p.error('ISCC.exe not found; specify --iscc')
     with tempfile.TemporaryDirectory(prefix='promptoria-installer-') as tmp:
         stage = Path(tmp)

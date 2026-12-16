@@ -1,10 +1,10 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const guides={
- tailscale:{title:'Tailscale',html:`<p>Tailscaleは離れた端末をプライベートネットワークで接続するソフトウェアです。このアプリではMuse専用APIの外部接続に使用します。通常の制作画面はローカル専用です。</p><ol><li><a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">公式サイト</a>からWindows版をインストールします。</li><li>Tailscaleを起動してログインします。Muse側も同じネットワークに参加できる必要があります。</li><li>スタート画面でIPアドレスが取得できることを確認します。</li><li>下の設定画面でTailscale接続を有効にして保存し、Promptoria Studioを再起動します。</li></ol><p>ローカルで制作するだけなら設定は不要です。</p>`},
+ tailscale:{title:'Tailscale',html:`<p>Tailscaleは離れた端末をプライベートネットワークで接続するソフトウェアです。このアプリではMuse専用APIの外部接続に使用します。通常の制作画面はローカル専用です。</p><ol><li><a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">公式サイト</a>からWindows版をインストールします。</li><li>Tailscaleを起動してログインします。Muse側も同じネットワークに参加できる必要があります。</li><li>スタート画面でIPアドレスが取得できることを確認します。</li><li>下の設定画面でTailscale接続を有効にして保存し、Promptoria Studio illustrationを再起動します。</li></ol><p>ローカルで制作するだけなら設定は不要です。</p>`},
  rikai:{title:'Rikai',html:`<p>プロンプトの日本語・英語翻訳には、Rikaiで起動するllama.cppのLLMサーバーを利用できます。</p><ol><li>Rikaiを起動し、翻訳用のLLMサーバーを起動します。Rikaiを使用しない場合は、互換性のあるllama.cppサーバーでも利用できます。</li><li>サーバーの接続先URLを入力します。初期値は http://127.0.0.1:8080 です。</li><li>保存して接続確認を行います。</li></ol><p>翻訳を使用しない場合は設定不要です。</p>`},
  forge:{title:'Forge Neo',html:`<p>イラスト生成や再生成に使用します。Forge Neo本体とモデルは同梱されていません。</p><ol><li>Forge Neoと使用する画像生成モデルを用意します。</li><li>起動オプションに <code>--api</code> を指定して起動します。</li><li>接続先URLを入力します。初期値は http://127.0.0.1:7860 です。</li><li>保存して接続確認を行います。</li></ol>`},
- muse:{title:'Muse',html:`<p>MuseからPromptoria Studioの制作機能を操作するためのAPIです。</p><ol><li>外部から接続する場合は先にTailscaleを設定します。</li><li>下の設定画面で外部操作APIを有効にし、必要な操作権限を選択して保存します。</li><li>接続テストを実行します。このテストはこのPCからの確認です。</li><li>プロンプトリストまたは漫画作成画面で「Museとの連携メッセージ」をコピーし、Museのチャットに貼り付けます。</li></ol><p>認証トークンは第三者に公開しないでください。APIが有効でもMuse側からの接続が成功したとは限りません。</p>`}
+ muse:{title:'Muse',html:`<p>MuseからPromptoria Studio illustrationの制作機能を操作するためのAPIです。</p><ol><li>外部から接続する場合は先にTailscaleを設定します。</li><li>下の設定画面で外部操作APIを有効にし、必要な操作権限を選択して保存します。</li><li>接続テストを実行します。このテストはこのPCからの確認です。</li><li>プロンプトリストまたは漫画作成画面で「Museとの連携メッセージ」をコピーし、Museのチャットに貼り付けます。</li></ol><p>認証トークンは第三者に公開しないでください。APIが有効でもMuse側からの接続が成功したとは限りません。</p>`}
 };
 let service=null, refreshing=false, saving=false;
 async function api(url,options={}){const r=await fetch(url,{cache:'no-store',...options});const d=await r.json();if(!r.ok)throw Error(d.error||`HTTP ${r.status}`);return d;}

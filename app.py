@@ -1193,7 +1193,7 @@ if __name__ == "__main__":
             temp_path.replace(state_path)
 
         print(
-            f"Promptoria Studio: {url}"
+            f"Promptoria Studio illustration: {url}"
         )
 
         print("ローカルホストのみで起動します。")

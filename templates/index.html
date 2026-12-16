@@ -1,5 +1,5 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Promptoria Studio</title><link rel="stylesheet" href="/static/start/style.css"><link rel="stylesheet" href="/static/common/navigation.css"><link rel="stylesheet" href="/static/common/tag_build.css"></head><body>
-<main class="home"><header class="studio-header studio-index home-header">{% include "common/navigation.html" %}<div><h1>Promptoria Studio</h1><p>イラスト制作・編集ツール</p></div><div><button id="openAppSettings">アプリケーション設定</button></div></header>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Promptoria Studio illustration</title><link rel="stylesheet" href="/static/start/style.css"><link rel="stylesheet" href="/static/common/navigation.css"><link rel="stylesheet" href="/static/common/tag_build.css"></head><body>
+<main class="home"><header class="studio-header studio-index home-header">{% include "common/navigation.html" %}<div><h1>Promptoria Studio illustration</h1><p>イラスト制作・編集ツール</p></div><div><button id="openAppSettings">アプリケーション設定</button></div></header>
 <section><div class="section-heading"><h2>初期設定・接続状況</h2><button id="refresh">接続を確認する</button></div><p>初めて利用する場合は、必要なサービスの「使い方・設定」を開いてください。すべての接続設定を行う必要はありません。</p>
 <div class="services">
 {% for key,name,description in [('tailscale','Tailscale','Museとの外部API連携'),('rikai','Rikai','プロンプトの翻訳'),('forge','Forge Neo','イラスト生成・再生成'),('muse','Muse','AIによる制作支援'),('tags','タグ辞書','タグの検索・日本語訳')] %}
@@ -10,7 +10,7 @@
 <a href="{{url}}" data-studio-page><strong>{{name}}</strong><small>{{description}}</small></a>{% endfor %}</div></section>
 
 <section class="service update-panel" aria-label="バージョン情報">
-<div class="section-heading"><div><h3>Promptoria Studio</h3><small id="updateVersion">Version 確認中</small></div><div><button id="checkUpdate">更新を確認</button> <button id="applyUpdate" hidden>アップデート</button></div></div>
+<div class="section-heading"><div><h3>Promptoria Studio illustration</h3><small id="updateVersion">Version 確認中</small></div><div><button id="checkUpdate">更新を確認</button> <button id="applyUpdate" hidden>アップデート</button></div></div>
 <p id="updateResult" role="status" hidden></p><p id="updateStatus" role="status">確認中…</p>
 <div class="section-heading"><small id="updateCheckedAt"></small><a id="updateNotes" target="_blank" rel="noopener noreferrer" hidden>リリースノート</a></div>
 </section>

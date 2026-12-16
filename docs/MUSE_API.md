@@ -1,4 +1,4 @@
-# Promptoria Studio 外部操作API
+# Promptoria Studio illustration 外部操作API
 
 ## 初回接続
 ローカルのプロンプトリスト画面で「Museとの連携メッセージ」を押し、Museのチャットに貼り付ける。外部操作APIを有効にし、読み取り権限とMuseから到達可能なTailscale接続先を設定しておく。コピー内容には認証トークンが含まれるため、公開しないこと。

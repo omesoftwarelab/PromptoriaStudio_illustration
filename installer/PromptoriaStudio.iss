@@ -3,11 +3,11 @@
 #endif
 [Setup]
 AppId=PromptoriaStudio_illustration
-AppName=Promptoria Studio
+AppName=Promptoria Studio illustration
 AppVersion={#AppVersion}
 AppPublisher=Ome Software Lab
-DefaultDirName={localappdata}\Programs\PromptoriaStudio
-DefaultGroupName=Promptoria Studio
+DefaultDirName={localappdata}\Programs\PromptoriaStudio_illustration
+DefaultGroupName=Promptoria Studio illustration
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -15,7 +15,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\static\icons\icon.ico
 UninstallDisplayIcon={app}\static\icons\icon.ico
 OutputDir=..\dist
-OutputBaseFilename=PromptoriaStudio_Setup_{#AppVersion}
+OutputBaseFilename=PromptoriaStudio_illustration_Setup_{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,11 +28,26 @@ Name: "desktopicon"; Description: "デスクトップにショートカットを
 [Files]
 #include "payload.iss"
 [Icons]
-Name: "{group}\Promptoria Studio"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"
+Name: "{group}\Promptoria Studio illustration"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"
 Name: "{group}\アンインストール"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\Promptoria Studio"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"; Tasks: desktopicon
+Name: "{userdesktop}\Promptoria Studio illustration"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"; Tasks: desktopicon
 [Run]
-Filename: "{app}\start.bat"; WorkingDir: "{app}"; Description: "Promptoria Studio を起動する"; Flags: postinstall shellexec nowait skipifsilent unchecked
+Filename: "{app}\start.bat"; WorkingDir: "{app}"; Description: "Promptoria Studio illustration を起動する"; Flags: postinstall shellexec nowait skipifsilent unchecked
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\tools\ffmpeg"
+Type: filesandordirs; Name: "{app}\cache"
+Type: filesandordirs; Name: "{app}\__pycache__"
+Type: filesandordirs; Name: "{app}\routes\__pycache__"
+Type: filesandordirs; Name: "{app}\image_editor\__pycache__"
+Type: filesandordirs; Name: "{app}\image_editor\core\__pycache__"
+Type: filesandordirs; Name: "{app}\image_editor\services\__pycache__"
+Type: dirifempty; Name: "{app}\image_editor\core"
+Type: dirifempty; Name: "{app}\image_editor\services"
+Type: dirifempty; Name: "{app}\image_editor"
+Type: dirifempty; Name: "{app}\routes"
+Type: dirifempty; Name: "{app}\tools"
 [Code]
 const
   GENERIC_READ = $80000000;
