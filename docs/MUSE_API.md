@@ -6,6 +6,9 @@
 ## 接続と認証
 このガイドを取得したサーバーの同じホスト・ポートを使用する。全リクエストに `Authorization: Bearer <token>` を付ける。JSON送信時は `Content-Type: application/json`。トークンをログや報告に含めない。ユーザーの指示の範囲内で操作する。管理画面の設定変更は外部APIではできない。
 
+## 共通操作権限
+read（読み取り）、edit（編集）、delete（素材・編集要素の削除）、settings（生成設定変更）、generate（画像生成）、create（プロジェクト作成）、overwrite（既存プロジェクトの上書き）、images（画像取得・漫画出力）、project_delete（プロジェクト削除）。生成に伴う画像の差し替えはgenerateに含む。複数の権限が必要な操作はすべて必要。
+
 ## エンドポイント
 | メソッド | パス | 権限 |
 |---|---|---|
@@ -19,7 +22,8 @@
 | GET | /api/muse/projects | read |
 | POST | /api/muse/projects | create（prompts指定時edit、settings指定時settingsも必要） |
 | GET | /api/muse/projects/{id} | read |
-| PATCH | /api/muse/projects/{id} | edit（下記参照） |
+| PATCH | /api/muse/projects/{id} | overwrite（変更内容に応じてedit、delete、settingsも必要） |
+| DELETE | /api/muse/projects/{id} | project_delete |
 | POST | /api/muse/projects/{id}/generate | generate |
 | GET | /api/muse/jobs/{job_id} | read |
 | POST | /api/muse/jobs/{job_id}/cancel | generate |
@@ -39,7 +43,7 @@ PATCH例（revisionは実際の値に置換）：
 ```json
 {"revision":0,"append":[{"positive":"cat, white background","negative":"blurry"}]}
 ```
-`append` は追加（1回50件まで）。`prompts` は全リスト置換であり、既存行のidを維持すること。既存idの削除にはdelete権限が必要。`title` の変更にはoverwrite権限が必要。`settings` の変更にはsettings権限が必要。settingsは部分マージではなく初期値から再構成されるため、既存設定を維持するにはGETしたsettings全体を変更して送る。更新成功時revisionが増える。競合409時は再取得して確認する。プロジェクト自体の削除は外部APIでは不可。
+`append` は追加（1回50件まで）。`prompts` は全リスト置換であり、既存行のidを維持すること。既存idの削除にはdelete権限が必要。PATCHには常にoverwrite権限が必要。タイトル・プロンプトの編集や追加にはedit権限も必要。`settings` の変更にはsettings権限が必要。settingsは部分マージではなく初期値から再構成されるため、既存設定を維持するにはGETしたsettings全体を変更して送る。更新成功時revisionが増える。競合409時は再取得して確認する。プロジェクト自体の削除はproject_delete権限でごみ箱へ移動する。
 
 ## 利用可能な生成設定の取得
 生成設定を決める前に `GET /api/muse/capabilities` を取得する。Bearer認証とread権限が必要。Forge Neoの現在の一覧を問い合わせる読み取り専用APIであり、生成やモデル切り替えは行わない。
@@ -95,7 +99,7 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 - `GET /api/muse/manga/templates` — コマ割り一覧（read）。rect は左、上、幅、高さの相対座標。
 - `GET /api/muse/manga/state` — 編集状態と revision（read）。panels の順序は右から左、上から下。
-- `PUT /api/muse/manga/layout` — `{"revision":0,"layout":"grid4","replace":true}`（edit）。異なるテンプレートへの変更は既存コマを破棄する。
+- `PUT /api/muse/manga/layout` — `{"revision":0,"layout":"grid4","replace":true}`（edit、異なるテンプレートへの変更にはdeleteも必要）。異なるテンプレートへの変更は既存コマを破棄する。
 - `GET /api/muse/manga/panels/<id>` — コマ取得（read）。
 - `PATCH /api/muse/manga/panels/<id>` — `{"revision":1,"positive":"...","negative":"..."}`（edit）。指定項目のみ変更する。
 
@@ -103,9 +107,9 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 ## 漫画作成（第2段階：画像配置）
 
-- `POST /api/muse/manga/panels/<id>/image` (edit): multipart/form-data の `revision` と `image`（画像ファイル）。画像をPNGに変換して配置し、位置・拡大率を初期化する。アップロード上限32MiB、3200万画素。差し替えは旧配置画像を削除する。
-- `GET /api/muse/manga/panels/<id>/image` (read): 現在の配置画像PNG。
-- `DELETE /api/muse/manga/panels/<id>/image` (edit): JSON `{"revision":1}`。配置画像のみ削除する。
+- `POST /api/muse/manga/panels/<id>/image` (edit): multipart/form-data の `revision` と `image`（画像ファイル）。画像をPNGに変換して配置し、位置・拡大率を初期化する。アップロード上限32MiB、3200万画素。差し替えにはdelete権限も必要で、旧配置画像を削除する。
+- `GET /api/muse/manga/panels/<id>/image` (images): 現在の配置画像PNG。
+- `DELETE /api/muse/manga/panels/<id>/image` (delete): JSON `{"revision":1}`。配置画像のみ削除する。
 - `PATCH /api/muse/manga/panels/<id>/transform` (edit): JSON `{"revision":1,"scale":1.2,"x":0.1,"y":-0.1}`。指定項目のみ変更。scale はコマを覆う初期表示に対する倍率（0.1〜10）、x/y はコマ幅/高さに対する移動量（-10〜10）。
 
 状態の panels に image（id,width,height）と transform（scale,x,y）が追加される。未配置の場合は省略される。画像は usr-data/manga/images に保存する。コマ割り変更時は旧配置画像も削除する。元のアップロードファイルは変更しない。生成機能は未実装。
@@ -113,7 +117,7 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 ### 漫画作成 第3段階
 - GET `/api/muse/manga/sizes`: 現行のサイズプリセット（Forge Neo接続不要）。
 - GET `/api/muse/manga/capabilities`: 既存の生成設定・モデル・LoRA・サンプラー・スケジューラ一覧。
-- PATCH `/api/muse/manga/panels/{id}`: `revision` と `settings`（部分更新）。既存の生成設定と同じキー・制約。`seeds` は1要素のみ。`loras` は既存のタグ文字列または配列。例: `{"revision":3,"settings":{"width":1024,"height":576,"seeds":[123456]}}`。
+- PATCH `/api/muse/manga/panels/{id}`: `revision` と `settings`（部分更新、settings権限が必要）。既存の生成設定と同じキー・制約。`seeds` は1要素のみ。`loras` は既存のタグ文字列または配列。例: `{"revision":3,"settings":{"width":1024,"height":576,"seeds":[123456]}}`。
 - POST `/api/muse/manga/panels/{id}/generate`: `{"revision":3,"request_id":"32桁の小文字16進数の一意ID"}`。generate権限が必要。202とjob_idを返す。同じrequest_idは再実行しない。既存の生成ロック・日次制限・外部生成時のディスク制限を共有。
 - GET `/api/muse/manga/jobs/{job_id}`: running/completed/failed。完了後にstateを再取得。生成中に対象コマが変更された場合は反映しない。成功時のみ画像を差し替え、配置を初期化する。
 - 拡大率のAPI・保存値は従来通り0.1～10。UIのみ対数変換。
@@ -128,7 +132,7 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 
 ### 漫画の文字・吹き出し（第5段階）
-すべて `/api/muse/manga` 以下。GET `/fonts` はユーザーフォント名とURLを返す。GET `/panels/{id}/layers` は layers と revision。POST 同URL は `{ "revision": 0, "layer": {...} }` で追加。PUT 同URL は `{ "revision": 0, "layers": [...] }` で全置換・順序変更（既存IDを保持）。PATCH `/panels/{id}/layers/{layer_id}` は revision と layer（変更フィールドのみ、id/type不可）。DELETE 同URL は revision。更新は編集権限、GETは読み取り権限。更新応答は最新の全state。
+すべて `/api/muse/manga` 以下。GET `/fonts` はユーザーフォント名とURLを返す。GET `/panels/{id}/layers` は layers と revision。POST 同URL は `{ "revision": 0, "layer": {...} }` で追加。PUT 同URL は `{ "revision": 0, "layers": [...] }` で全置換・順序変更（既存IDを保持）。PATCH `/panels/{id}/layers/{layer_id}` は revision と layer（変更フィールドのみ、id/type不可）。DELETE 同URL は revision。追加・編集・全置換はedit、DELETEはdelete、全置換で既存IDを削除する場合はdeleteも必要。GETはread。更新応答は最新の全state。
 
 レイヤーは配列順に背面から前面へ描画。最大32個/コマ。共通: type=text または balloon、x,y は中心位置（0〜1、左上原点）、strokeColor=#RRGGBB、strokeWidth=短辺比（0〜0.05）。id省略時は自動生成。
 - text: text（200文字、1行60文字、12行まで）、fontFamily（sans-serif/serif/monospace または /fonts の名前）、fontSize（短辺比0.01〜0.25）、writingMode=horizontal/vertical、color=#RRGGBB。改行で行・列を分ける。自動折り返しなし。
@@ -141,15 +145,34 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 ### 漫画プロジェクト・PNG出力（第6段階）
 
-すべて `/api/muse/manga` 以下。既存のBearer認証を使用。GETはread、変更はedit。変更前に `/state` の最新revisionを取得する。画像生成中はプロジェクトの保存・切替・削除・出力を行わない。
+すべて `/api/muse/manga` 以下。既存のBearer認証を使用。権限は操作別に確認する。変更前に `/state` の最新revisionを取得する。画像生成中はプロジェクトの保存・切替・削除・出力を行わない。
 
 - `GET /projects`: `projects`（id, title, updated_at）。
-- `POST /projects`: `{revision,title}` で新規保存。上書きは `{revision,title,id,overwrite:true}`。同名の別プロジェクトは409。画像を含めて独立保存する。
-- `POST /projects/{id}/open`: `{revision,replace:true}`。現在の編集状態を置換する。
-- `POST /projects/new`: `{revision,replace:true}`。新しい編集状態を開始する。
-- `DELETE /projects/{id}`: `{revision}`。OSのごみ箱へ移動する。
-- `POST /exports`: `{revision,width,height}`。A4比率（210:297、許容差0.005）、各辺100px以上、3200万画素以下。出力要求を登録し、idとstatusを返す。
+- `POST /projects`: `{revision,title}` で新規保存（create）。上書き（overwrite）は `{revision,title,id,overwrite:true}`。同名の別プロジェクトは409。画像を含めて独立保存する。
+- `POST /projects/{id}/open`: `{revision,replace:true}`。現在の編集状態を置換する（read、edit、既存作業がある場合はdeleteも必要）。
+- `POST /projects/new`: `{revision,replace:true}`。新しい編集状態を開始する（create、既存作業がある場合はdeleteも必要）。
+- `DELETE /projects/{id}`: `{revision}`。OSのごみ箱へ移動する（project_delete）。
+- `POST /exports`: `{revision,width,height}`。A4比率（210:297、許容差0.005）、各辺100px以上、3200万画素以下。images権限で出力要求を登録し、idとstatusを返す。
 - `GET /exports/{id}`: 状態確認（pending/completed/failed）。
-- `GET /exports/{id}/image`: 完成PNG取得。
+- `GET /exports/{id}/image`: 完成PNG取得（images）。
 
 PNG出力は漫画作成ページを開いているブラウザが既存の文字描画処理を使って実行する。ページを閉じている間はpendingのまま。編集状態のrevisionが変わると未処理の要求はfailedになる。ブラウザ内部用の `GET /exports/pending` と `POST /exports/{id}`（multipart image）は通常Museから呼ばない。プロジェクトの切替・上書き・削除はユーザーの指示に従う。保存・出力サイズは生成画像サイズとは独立している。
+
+## キャラLoRA用API
+保存済み `.loraproj` を操作する。ブラウザ内の未保存状態にはアクセスしない。最大5枚の参考画像を含むプロジェクトを先に人間が保存し、Museは取得したプロジェクトを更新する。完了後、人間が開き直して確認し、既存のダウンロードボタンでZIPを出力する。
+
+| メソッド | パス | 権限 |
+|---|---|---|
+| GET | /api/muse/lora/projects | read |
+| GET | /api/muse/lora/project?title=... | read, images |
+| POST | /api/muse/lora/project | edit と create（新規）または overwrite（既存）、要素削除時は delete も必要 |
+| POST | /api/muse/lora/crop | edit, images |
+| DELETE | /api/muse/lora/project | project_delete |
+
+GET project は `{"project": {...}, "revision": "..."}` を返す。project の title, trigger, promptImageA〜D, promptCaptionA〜D, references, sources, items, selectedSource を維持する。references と sources の各要素は id, name, url（PNG data URL）を持ち、参考画像は positive も持つ。items は id, sourceId, rect（x,y,w,h）, output（w,h）, caption を持つ。
+
+POST project は multipart/form-data。project フィールドにプロジェクトJSON、references_0, sources_0 等のファイルフィールドに配列順の全画像を添付する。既存プロジェクトの場合は取得時の revision をフォームに含める（変更済みなら409）。新規の場合は revision を省略する。保存処理で各 item の切り抜きと学習用PNG・TXTを作成する。output は長辺512/768/1024、比率1:1,1:2,2:1,3:4,4:3。rect は元画像内で output と同じ比率。caption に trigger を重複して含めない。保存成功後は再取得して確認する。
+
+POST crop は multipart/form-data の image, rect（JSON）, output（JSON）を受け取り、PNGを返す。DELETE project は JSON の title を指定し、ごみ箱へ移動する。画像生成はMuse側で行い、生成した画像を保存APIに添付する。このAPIにはZIP出力・LoRA学習開始の操作はない。
+
+イラスト集A〜Dは各3列×2行の6カット（計24件）。各カットは正方形。参考画像は全て生成時の資料として使用し、学習データには自動追加しない。旧形式の指示文は画面で開いて保存すると新形式が補完される。保存APIのリクエスト上限は128MiB。

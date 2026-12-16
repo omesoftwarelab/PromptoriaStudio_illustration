@@ -29,56 +29,29 @@
         <!-- 参考画像 -->
         <section class="file-drop-section" id="refDrop">
             <div class="section-heading">
-                <h2>参考画像</h2>
+                <h2>参考イラスト <span id="refCount"></span></h2>
                 <button type="button" id="refOpen">開く</button>
             </div>
 
             <input id="refInput" type="file" accept="image/*" multiple hidden>
             <div id="refs"></div>
+            <p class="hint">参考イラストをドラッグ＆ドロップ、または開く（最大5枚）</p>
         </section>
 
         <!-- LoRA作成用プロンプト -->
         <section>
             <h2>LoRA作成用プロンプト</h2>
 
-            <!-- 基本設定画 -->
-            <div class="prompt-group">
-                <h3>基本設定画（8カット）</h3>
-
-                <div class="section-heading">
-                    <label for="prompt">① イラスト生成用</label>
-                    <button type="button" id="copyPrompt">コピー</button>
-                </div>
-
-                <textarea id="prompt" rows="8"></textarea>
-
-                <div class="section-heading">
-                    <label for="promptCaption8">② キャプション生成用</label>
-                    <button type="button" id="copyPromptCaption8">コピー</button>
-                </div>
-
-                <textarea id="promptCaption8" rows="8"></textarea>
-            </div>
-
-            <hr>
-
-            <!-- 詳細設定画 -->
-            <div class="prompt-group">
-                <h3>詳細設定画（16カット）</h3>
-
-                <div class="section-heading">
-                    <label for="promptImage16">③ イラスト生成用</label>
-                    <button type="button" id="copyPromptImage16">コピー</button>
-                </div>
-
-                <textarea id="promptImage16" rows="8"></textarea>
-
-                <div class="section-heading">
-                    <label for="promptCaption16">④ キャプション生成用</label>
-                    <button type="button" id="copyPromptCaption16">コピー</button>
-                </div>
-
-                <textarea id="promptCaption16" rows="8"></textarea>
+            <div class="lora-message-buttons">
+                <button type="button" id="copyPromptImageA">1. イラスト集Aの生成メッセージ</button>
+                <button type="button" id="copyPromptCaptionA">2. キャプションAの生成メッセージ</button>
+                <button type="button" id="copyPromptImageB">3. イラスト集Bの生成メッセージ</button>
+                <button type="button" id="copyPromptCaptionB">4. キャプションBの生成メッセージ</button>
+                <button type="button" id="copyPromptImageC">5. イラスト集Cの生成メッセージ</button>
+                <button type="button" id="copyPromptCaptionC">6. キャプションCの生成メッセージ</button>
+                <button type="button" id="copyPromptImageD">7. イラスト集Dの生成メッセージ</button>
+                <button type="button" id="copyPromptCaptionD">8. キャプションDの生成メッセージ</button>
+                <button type="button" id="museLoraMessage">MuseへのキャラLoRA一括指示メッセージ</button>
             </div>
         </section>
 
@@ -244,7 +217,7 @@
 <!-- 画像プレビューダイアログ -->
 <dialog id="preview">
     <img id="previewImage">
-    <button id="closePreview">閉じる</button>
+    <button id="closePreview" type="button" aria-label="閉じる">×</button>
 </dialog>
 
 <script defer src="{{ url_for('static', filename='lora/support.js') }}"></script>

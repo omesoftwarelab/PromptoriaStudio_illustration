@@ -22,6 +22,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 from waitress import create_server
+from routes.muse_limits import MUSE_REQUEST_LIMIT
 from contextlib import closing
 from flask import Flask, jsonify, render_template, request
 
@@ -30,7 +31,7 @@ from routes.image_routes import image_bp
 from routes.project_routes import project_bp
 from routes.editor_routes import editor_bp
 from routes.translation_routes import translation_bp
-from routes.lora_routes import lora_bp
+from routes.lora_routes import lora_bp, muse_bp as lora_muse_bp
 from routes.slideshow_routes import slideshow_bp
 from routes.animation_routes import animation_bp
 from routes.object_editor_routes import object_editor_bp
@@ -184,6 +185,7 @@ app.register_blueprint(start_bp)
 
 app.register_blueprint(translation_bp)
 app.register_blueprint(lora_bp)
+app.register_blueprint(lora_muse_bp)
 app.register_blueprint(viewer_bp)
 
 app.config["SLIDESHOW_FFMPEG"] = str(
@@ -1232,7 +1234,7 @@ if __name__ == "__main__":
             muse_port = int(CONFIG["muse_port"])
             muse_host = tailscale_ipv4() if CONFIG["tailscale"] is True else "127.0.0.1"
             muse_server = create_server(muse_only, host=muse_host, port=muse_port,
-                                        threads=2, max_request_body_size=2*1024*1024,
+                                        threads=2, max_request_body_size=MUSE_REQUEST_LIMIT,
                                         connection_limit=32, channel_timeout=30)
             threading.Thread(target=muse_server.run, daemon=True).start()
             app.config["EXTERNAL_API_URL"] = f"http://{muse_host}:{muse_port}"

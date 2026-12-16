@@ -17,6 +17,7 @@ import uuid
 from collections import deque
 
 from send2trash import send2trash
+from routes.muse_limits import PROMPT_LIST_REQUEST_LIMIT
 
 import requests
 from flask import Blueprint, current_app, jsonify, render_template, request, send_from_directory, send_file, abort
@@ -32,7 +33,7 @@ bp = Blueprint('prompt_list', __name__)
 LOCK = threading.RLock()
 ACTIVE = None
 RATE = deque(maxlen=30)
-PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images']
+PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images','project_delete']
 SIZE_PRESETS = [("1:1",1024,1024),("4:3",1152,896),("16:9",1024,576),("11:6",1408,768),("3:4",896,1152),("9:16",576,1024),("6:11",768,1408)]
 SIZE_PAIRS = {(w,h) for _,w,h in SIZE_PRESETS}
 DEFAULT = dict(width=1024,height=1024,steps=25,cfg_scale=4,sampler_name='Euler',scheduler='Normal',checkpoint='',seeds=[123456],loras=[])
@@ -110,13 +111,18 @@ def auth(permission):
     while RATE and now-RATE[0]>=60: RATE.popleft()
     if len(RATE)>=30: fail('Rate limit',429)
     RATE.append(now)
-    if permission not in c['permissions']: fail('Permission denied',403)
+    require_permissions(True, *([permission] if isinstance(permission, str) else permission))
     audit(request.method+' '+request.path[:160])
     return True
 
 
+def require_permissions(muse, *permissions):
+    if muse:
+        missing = set(permissions) - set(control()['permissions'])
+        if missing: fail('Permission denied: ' + ', '.join(sorted(missing)), 403)
+
 def body():
-    if request.content_length is None or request.content_length>2*1024*1024: fail('Request size limit',413)
+    if request.content_length is None or request.content_length>PROMPT_LIST_REQUEST_LIMIT: fail('Request size limit',413)
     d=request.get_json(silent=True)
     if not isinstance(d,dict): fail('JSON object required')
     return d
@@ -339,31 +345,36 @@ def projects():
 @bp.route('/api/muse/projects/<pid>',methods=['GET','PATCH'])
 def edit(pid):
     with LOCK:
-        muse=auth('read' if request.method=='GET' else 'edit'); path,p=project(pid)
+        muse=auth('read' if request.method=='GET' else 'overwrite'); path,p=project(pid)
         if request.method=='GET': return jsonify(p)
         d=body()
         if d.get('revision')!=p['revision']: fail('Revision conflict',409)
         if 'prompts' in d:
             new=prompts(d['prompts']); old={x['id']:x for x in p['prompts']}; ids={x['id'] for x in new}
-            if muse and (set(old)-ids) and 'delete' not in control()['permissions']: fail('Delete permission required',403)
+            if set(old)-ids: require_permissions(muse, 'delete')
+            if any(old.get(x['id']) != x for x in new) or [x['id'] for x in new if x['id'] in old] != [x['id'] for x in p['prompts'] if x['id'] in ids]: require_permissions(muse, 'edit')
             p['prompts']=new
         if 'append' in d:
+            require_permissions(muse, 'edit')
             if not isinstance(d['append'],list) or len(d['append'])>50: fail('Maximum 50 appended prompts')
             p['prompts']=prompts(p['prompts']+prompts(d['append']))
         if 'settings' in d:
             if muse and 'settings' not in control()['permissions']: fail('Settings permission required',403)
             p['settings']=settings(d['settings'], legacy_size=(p['settings']['width'],p['settings']['height']))
         if 'title' in d:
-            if muse and 'overwrite' not in control()['permissions']: fail('Overwrite permission required',403)
+            require_permissions(muse, 'edit')
             p['title']=string(d['title'],100)
         p['revision']+=1; write(path,p); return jsonify(p)
 
 
 @bp.delete('/api/prompt-list/projects/<pid>')
+@bp.delete('/api/muse/projects/<pid>')
 def trash_project(pid):
-    if not local() or request.headers.get('Authorization'):
-        fail('Local administration only',403)
     with LOCK:
+        if request.path.startswith('/api/muse/'):
+            auth('project_delete')
+        elif not local() or request.headers.get('Authorization'):
+            fail('Local administration only',403)
         path, _ = project(pid)
         if ACTIVE and ACTIVE['project_id'] == pid:
             fail('生成中のプロジェクトはごみ箱に移動できません。',409)

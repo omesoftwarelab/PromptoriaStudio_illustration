@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import re
 import shutil
@@ -10,9 +11,17 @@ from send2trash import send2trash
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 from PIL import Image, ImageOps
+from werkzeug.exceptions import HTTPException
+from routes.muse_limits import LORA_CROP_REQUEST_LIMIT, LORA_SAVE_REQUEST_LIMIT
+from routes.prompt_list_routes import auth, require_permissions, fail, no_cache, LOCK as MUSE_LOCK
 
 lora_bp = Blueprint('lora', __name__, url_prefix='/lora')
 LOCK = threading.RLock()
+muse_bp = Blueprint('lora_muse', __name__, url_prefix='/api/muse/lora')
+
+@muse_bp.errorhandler(HTTPException)
+def muse_error(e):
+    return jsonify(error=e.description), e.code
 
 
 def root():
@@ -183,13 +192,20 @@ def open_project():
 
 @lora_bp.post('/api/save')
 def save():
+    return save_impl(False)
+
+def save_impl(muse):
     try:
         data = json.loads(request.form['project'])
         name = title_of(data['title'])
         data.pop('common', None)
+        if len(data['references']) > 5:
+            raise ValueError('参考画像は最大5枚です。')
         data['version'] = 1
         base = root()
         with LOCK, tempfile.TemporaryDirectory(dir=base) as tmp:
+            if muse:
+                validate_muse_save(data, name, base)
             stage = Path(tmp)
             dataset = stage / 'dataset'
             dataset.mkdir()
@@ -251,6 +267,8 @@ def save():
                 if moved_proj: old_proj.rename(proj)
                 raise
         return jsonify(ok=True)
+    except HTTPException:
+        raise
     except Exception as e:
         return jsonify(error=str(e)), 400
 
@@ -297,3 +315,115 @@ def download():
         return send_file(buf, mimetype='application/zip', as_attachment=True, download_name=name+'.zip')
     except Exception as e:
         return jsonify(error=str(e)), 400
+
+
+# Muse uses the same saved project format and crop/save implementation as the UI.
+def revision(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def validate_muse_save(data, name, base):
+    if not isinstance(data, dict):
+        fail('Invalid project')
+    for key in ('trigger', *(f'prompt{kind}{letter}' for letter in 'ABCD' for kind in ('Image', 'Caption'))):
+        if not isinstance(data.get(key), str) or len(data[key]) > 30000:
+            fail('Invalid field: ' + key)
+    for group, limit in (('references', 5), ('sources', 32), ('items', 200)):
+        entries = data.get(group)
+        if not isinstance(entries, list) or len(entries) > limit:
+            fail('Invalid group: ' + group)
+        ids = [x.get('id') for x in entries if isinstance(x, dict)]
+        if len(ids) != len(entries) or any(not isinstance(i, str) or not i or len(i)>128 for i in ids) or len(set(ids)) != len(ids):
+            fail('Invalid or duplicate IDs: ' + group)
+    sources = {x['id'] for x in data['sources']}
+    for item in data['items']:
+        if item.get('sourceId') not in sources or not isinstance(item.get('caption'), str) or len(item['caption']) > 10000:
+            fail('Invalid training item')
+    for group in ('references', 'sources'):
+        for i, item in enumerate(data[group]):
+            if not isinstance(item.get('name'), str) or len(item['name']) > 255:
+                fail('Invalid image name')
+            upload = request.files.get(f'{group}_{i}')
+            if upload is None:
+                fail('Missing image')
+            with Image.open(upload) as im:
+                if group == 'sources' and im.width * im.height > 32_000_000:
+                    fail('Image pixel limit', 413)
+            upload.seek(0)
+    if data.get('selectedSource') not in sources | {None}:
+        fail('Invalid selectedSource')
+    path = base / (name + '.loraproj')
+    if path.is_symlink():
+        fail('Invalid project path')
+    if path.exists():
+        require_permissions(True, 'overwrite')
+        if request.form.get('revision') != revision(path):
+            fail('Project changed; retrieve it again', 409)
+        with zipfile.ZipFile(path) as z:
+            old = json.loads(z.read('project.json'))
+        for group in ('references', 'sources', 'items'):
+            if {x['id'] for x in old[group]} - {x['id'] for x in data[group]}:
+                require_permissions(True, 'delete')
+    else:
+        require_permissions(True, 'create')
+        if request.form.get('revision'):
+            fail('Project no longer exists', 409)
+
+
+@muse_bp.get('/projects')
+def muse_projects():
+    with MUSE_LOCK:
+        auth('read')
+    return projects()
+
+
+@muse_bp.get('/project')
+def muse_open():
+    with MUSE_LOCK:
+        auth(('read', 'images'))
+    try:
+        name = title_of(request.args.get('title'))
+        with LOCK:
+            path = root() / (name + '.loraproj')
+            if path.is_symlink() or not path.is_file():
+                fail('Project not found', 404)
+            response = open_project()
+            if isinstance(response, tuple):
+                return response
+            return no_cache(dict(project=response.get_json(), revision=revision(path)))
+    except ValueError as e:
+        fail(str(e))
+
+
+@muse_bp.post('/project')
+def muse_save():
+    with MUSE_LOCK:
+        auth('edit')
+    if not request.content_length or request.content_length > LORA_SAVE_REQUEST_LIMIT:
+        fail('Upload size limit', 413)
+    return save_impl(True)
+
+
+@muse_bp.post('/crop')
+def muse_crop():
+    with MUSE_LOCK:
+        auth(('edit', 'images'))
+    if not request.content_length or request.content_length > LORA_CROP_REQUEST_LIMIT:
+        fail('Upload size limit', 413)
+    try:
+        upload = request.files['image']
+        with Image.open(upload) as im:
+            if im.width * im.height > 32_000_000:
+                fail('Image pixel limit', 413)
+        upload.seek(0)
+    except (ValueError, OSError, KeyError) as e:
+        fail(str(e))
+    return crop_image()
+
+
+@muse_bp.delete('/project')
+def muse_delete():
+    with MUSE_LOCK:
+        auth('project_delete')
+    return delete_project()

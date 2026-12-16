@@ -36,7 +36,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const path = '/api/prompt-list/control';
-  const labels = {read:'読み取り',edit:'プロンプト編集',delete:'プロンプト削除',settings:'生成設定変更',generate:'画像生成',create:'プロジェクト作成',overwrite:'上書き',images:'画像取得'};
+  const labels = {read:'読み取り',edit:'編集',delete:'削除',settings:'生成設定変更',generate:'画像生成',create:'プロジェクト作成',overwrite:'プロジェクト上書き',images:'画像取得',project_delete:'プロジェクト削除'};
   const fields = $('externalFields'), message = $('externalMessage');
   let saved = null, busy = false;
   for (const [key,label] of Object.entries(labels)) {

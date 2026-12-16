@@ -9,9 +9,10 @@ import requests
 from pathlib import Path
 from flask import Blueprint, current_app, render_template, request, jsonify, url_for
 from werkzeug.exceptions import HTTPException
-from routes.prompt_list_routes import LOCK, auth, body, fail, no_cache, write, read, ident
+from routes.prompt_list_routes import LOCK, auth, require_permissions, body, fail, no_cache, write, read, ident
 
 from routes import prompt_list_routes as forge
+from routes.muse_limits import MANGA_IMAGE_REQUEST_LIMIT, MANGA_EXPORT_REQUEST_LIMIT
 
 bp = Blueprint('manga', __name__)
 BASE = '/api/muse/manga'
@@ -78,11 +79,12 @@ def get_state():
 @bp.put(BASE+'/layout')
 def set_layout():
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s)
+        muse=auth('edit'); d=body(); s=state(); check(d,s)
         layout=next((x for x in layouts() if x['id']==d.get('layout')),None)
         if layout is None: fail('Unknown layout')
         if s['layout']==layout['id']: return no_cache(s)
         if d.get('replace') is not True: fail('コマ割り変更には replace=true が必要です。')
+        require_permissions(muse, 'delete')
         old_panels=s['panels']
         new=make_state(layout,s['revision']+1); new['plan']=s['plan']; new.update({k:s[k] for k in ('project_id','project_title','saved_revision') if k in s}); s=new; write(path(),s)
         for p in old_panels:
@@ -92,12 +94,14 @@ def set_layout():
 @bp.route(BASE+'/panels/<pid>',methods=['GET','PATCH'])
 def panel(pid):
     with LOCK:
-        auth('read' if request.method=='GET' else 'edit'); s=state()
+        muse=auth('read' if request.method=='GET' else ()); s=state()
         p=next((x for x in s['panels'] if x['id']==ident(pid)),None)
         if p is None: fail('Panel not found',404)
         if request.method=='GET': return no_cache(dict(panel=p,revision=s['revision']))
         d=body(); check(d,s)
         if set(d)-{'revision','positive','negative','settings','plan'}: fail('Unknown field')
+        if set(d) & {'positive','negative','plan'}: require_permissions(muse, 'edit')
+        if 'settings' in d: require_permissions(muse, 'settings')
         for k in ('positive','negative'):
             if k in d:
                 if not isinstance(d[k],str) or len(d[k])>10000: fail('Invalid prompt')
@@ -131,7 +135,7 @@ def find_panel(s, pid):
 @bp.route(BASE+'/panels/<pid>/image', methods=['GET','POST','DELETE'])
 def panel_image(pid):
     with LOCK:
-        auth('read' if request.method == 'GET' else 'edit')
+        muse=auth({'GET':'images','POST':'edit','DELETE':'delete'}[request.method])
         s = state(); p = find_panel(s, pid)
         old = p.get('image')
         if request.method == 'GET':
@@ -143,7 +147,8 @@ def panel_image(pid):
             check(body(), s)
             p.pop('image',None); p.pop('transform',None)
         else:
-            if request.content_length is None or request.content_length > 32*1024*1024: fail('Image upload size limit',413)
+            if old: require_permissions(muse, 'delete')
+            if request.content_length is None or request.content_length > MANGA_IMAGE_REQUEST_LIMIT: fail('Image upload size limit',413)
             try: revision = int(request.form.get('revision',''))
             except ValueError: fail('Invalid revision')
             check({'revision':revision},s)
@@ -422,7 +427,7 @@ def validate_layer(d):
 @bp.route(BASE+'/panels/<pid>/layers',methods=['GET','POST','PUT'])
 def layers(pid):
     with LOCK:
-        auth('read' if request.method=='GET' else 'edit'); s=state(); p=find_panel(s,pid)
+        muse=auth('read' if request.method=='GET' else 'edit'); s=state(); p=find_panel(s,pid)
         if request.method=='GET': return no_cache(dict(layers=p['layers'],revision=s['revision']))
         d=body(); check(d,s)
         if request.method=='POST':
@@ -431,6 +436,7 @@ def layers(pid):
         else:
             if set(d)!={'revision','layers'} or not isinstance(d['layers'],list): fail('Invalid layers request')
             result=[validate_layer(x) for x in d['layers']]
+        if {x['id'] for x in p['layers']} - {x['id'] for x in result}: require_permissions(muse, 'delete')
         if len(result)>32 or len({x['id'] for x in result})!=len(result): fail('Layer limit or duplicate ID')
         p['layers']=result; s['revision']+=1; write(path(),s); return no_cache(s)
 
@@ -438,7 +444,7 @@ def layers(pid):
 @bp.route(BASE+'/panels/<pid>/layers/<lid>',methods=['PATCH','DELETE'])
 def layer(pid,lid):
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s); p=find_panel(s,pid)
+        auth('delete' if request.method=='DELETE' else 'edit'); d=body(); s=state(); check(d,s); p=find_panel(s,pid)
         old=next((x for x in p['layers'] if x['id']==ident(lid)),None)
         if old is None: fail('Layer not found',404)
         if request.method=='DELETE':
@@ -486,9 +492,10 @@ def manga_projects():
 @bp.post(BASE+'/projects')
 def save_manga_project():
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s)
+        muse=auth(()); d=body(); s=state(); check(d,s)
         if ACTIVE_JOB: fail('画像生成中です',409)
         title=project_title(d.get('title')); pid=d.get('id') or uuid.uuid4().hex; f=project_file(pid)
+        require_permissions(muse, 'overwrite' if f.exists() else 'create')
         if f.exists() and d.get('overwrite') is not True: fail('Overwrite confirmation required',409)
         if any(other!=f and project_info(other)['title']==title for other in project_dir().glob('*.mangaproj')): fail('同名のプロジェクトがあります',409)
         s['project_id']=pid; s['project_title']=title; s['revision']+=1; s['saved_revision']=s['revision']
@@ -507,11 +514,12 @@ def save_manga_project():
 @bp.post(BASE+'/projects/<pid>/open')
 def open_manga_project(pid):
     with LOCK:
-        auth('edit'); d=body(); old=state(); check(d,old)
+        muse=auth(('read','edit')); d=body(); old=state(); check(d,old)
         if ACTIVE_JOB: fail('画像生成中です',409)
         if d.get('replace') is not True: fail('Replace confirmation required')
         f=project_file(pid)
         if not f.is_file(): fail('Project not found',404)
+        if old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
         created=[]
         try:
             with zipfile.ZipFile(f) as z:
@@ -533,7 +541,7 @@ def open_manga_project(pid):
 @bp.delete(BASE+'/projects/<pid>')
 def trash_manga_project(pid):
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s)
+        auth('project_delete'); d=body(); s=state(); check(d,s)
         if ACTIVE_JOB: fail('画像生成中です',409)
         f=project_file(pid)
         if not f.is_file(): fail('Project not found',404)
@@ -547,9 +555,10 @@ def trash_manga_project(pid):
 @bp.post(BASE+'/projects/new')
 def new_manga_project():
     with LOCK:
-        auth('edit'); d=body(); old=state(); check(d,old)
+        muse=auth('create'); d=body(); old=state(); check(d,old)
         if ACTIVE_JOB: fail('画像生成中です',409)
         if d.get('replace') is not True: fail('Replace confirmation required')
+        if old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
         s=make_state(layouts()[0],old['revision']+1); write(path(),s)
         for p in old['panels']:
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
@@ -559,7 +568,7 @@ def new_manga_project():
 @bp.post(BASE+'/exports')
 def request_export():
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s)
+        auth('images'); d=body(); s=state(); check(d,s)
         if ACTIVE_JOB: fail('画像生成中です',409)
         width=d.get('width'); height=d.get('height')
         if type(width) is not int or type(height) is not int or min(width,height)<100 or width*height>32000000 or abs(width/height-210/297)>.005: fail('Invalid export size')
@@ -580,11 +589,11 @@ def pending_exports():
 @bp.route(BASE+'/exports/<eid>',methods=['GET','POST'])
 def export_result(eid):
     with LOCK:
-        auth('read' if request.method=='GET' else 'edit'); eid=ident(eid); f=path().parent/('export-'+eid+'.json'); d=read(f)
+        auth('read' if request.method=='GET' else 'images'); eid=ident(eid); f=path().parent/('export-'+eid+'.json'); d=read(f)
         if not d: fail('Export not found',404)
         if request.method=='GET': return no_cache(d)
         if d['status']!='pending' or d['revision']!=state()['revision']: fail('Export no longer pending',409)
-        if not request.content_length or request.content_length>64*1024**2: fail('Export size limit',413)
+        if not request.content_length or request.content_length>MANGA_EXPORT_REQUEST_LIMIT: fail('Export size limit',413)
         upload=request.files.get('image')
         if not upload: fail('Image required')
         with Image.open(upload.stream) as im:
@@ -595,6 +604,6 @@ def export_result(eid):
 @bp.get(BASE+'/exports/<eid>/image')
 def download_export(eid):
     with LOCK:
-        auth('read'); f=path().parent/('export-'+ident(eid)+'.png')
+        auth('images'); f=path().parent/('export-'+ident(eid)+'.png')
         if not f.is_file(): fail('Export not found',404)
         return send_file(f,mimetype='image/png',as_attachment=True,download_name='manga.png')
