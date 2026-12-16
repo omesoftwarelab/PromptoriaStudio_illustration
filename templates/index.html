@@ -9,6 +9,11 @@
 {% for url,name,description in [('/prompt/','プロンプト作成','タグ・翻訳・画像生成'),('/prompt-list/','プロンプトリスト','複数のプロンプトを管理'),('/viewer/','画像ビューワー','生成画像の閲覧・編集'),('/lora/','キャラLoRA用のデータ作成','学習素材の準備'),('/object-editor/','領域抽出・画像合成','部分抽出・合成'),('/background/','一括背景除去','画像の背景を除去'),('/image-editor/','文字入れ・セリフ入れ','文字や吹き出しの追加'),('/animation/','アニメーション作成','イラストを動かす'),('/slideshow/','スライドショー作成','画像・動画をつなぐ'),('/manga/','漫画作成','コマ割り・セリフ・画像生成')] %}
 <a href="{{url}}" data-studio-page><strong>{{name}}</strong><small>{{description}}</small></a>{% endfor %}</div></section>
 
+<section class="service update-panel" aria-label="バージョン情報">
+<div class="section-heading"><div><h3>Promptoria Studio</h3><small id="updateVersion">Version 確認中</small></div><div><button id="checkUpdate">更新を確認</button> <button id="applyUpdate" hidden>アップデート</button></div></div>
+<p id="updateResult" role="status" hidden></p><p id="updateStatus" role="status">確認中…</p>
+<div class="section-heading"><small id="updateCheckedAt"></small><a id="updateNotes" target="_blank" rel="noopener noreferrer" hidden>リリースノート</a></div>
+</section>
 </main>
 <dialog id="guide"><header class="section-heading"><h2 id="guideTitle"></h2><button id="closeGuide" aria-label="閉じる">×</button></header><div id="guideText"></div><form id="urlForm" hidden><label>接続先URL<input id="serviceUrl" type="url" required></label><button type="submit">保存して接続確認</button></form><button id="networkSettings" hidden>接続・認証設定を開く</button><p id="guideStatus" role="status"></p><button id="later">閉じる（後で設定可能）</button></dialog>
 {% include "common/tag_build.html" %}

@@ -13,21 +13,16 @@ echo  PromptoriaStudio_illustration - Setup
 echo =========================================
 echo.
 
-echo [1/4] Checking dedicated Python environment...
+echo [1/3] Checking dedicated Python environment...
 if not exist ".venv\Scripts\python.exe" goto error
 
 echo.
-echo [2/4] Updating pip...
-".venv\Scripts\python.exe" -m pip install --upgrade pip
+echo [2/3] Checking Python dependencies...
+".venv\Scripts\python.exe" setup_dependencies.py
 if errorlevel 1 goto error
 
 echo.
-echo [3/4] Installing requirements...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
-if errorlevel 1 goto error
-
-echo.
-echo [4/4] Checking FFmpeg...
+echo [3/3] Checking FFmpeg...
 ".venv\Scripts\python.exe" setup_ffmpeg.py
 if errorlevel 1 goto ffmpeg_error
 
@@ -52,6 +47,7 @@ echo.
 ".venv\Scripts\python.exe" app.py
 set "APP_EXIT_CODE=%ERRORLEVEL%"
 
+if "%APP_EXIT_CODE%"=="42" exit /b 42
 if not "%APP_EXIT_CODE%"=="0" goto app_error
 
 goto end
@@ -62,7 +58,6 @@ echo =====================================
 echo ERROR: Setup failed.
 echo Check the setup messages above.
 echo =====================================
-pause
 exit /b 1
 
 :app_error
@@ -72,11 +67,9 @@ echo ERROR: Application terminated unexpectedly.
 echo Exit code: %APP_EXIT_CODE%
 echo Check the error messages above.
 echo =====================================
-pause
 exit /b %APP_EXIT_CODE%
 
 :end
 echo.
 echo Application stopped normally.
-pause
 exit /b 0

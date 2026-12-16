@@ -1,18 +1,20 @@
-param([Parameter(Mandatory=$true)][string]$Root, [switch]$Worker)
+param([Parameter(Mandatory=$true)][string]$Root, [switch]$Worker, [switch]$Automatic, [string]$ExpectedVersion)
 $ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath($Root).TrimEnd('\')
 if (!$Worker) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.ps1')
     try {
         Copy-Item -LiteralPath $PSCommandPath -Destination $tmp
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmp -Root $Root -Worker
+        $argsForWorker = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$tmp,'-Root',$Root,'-Worker')
+        if ($Automatic) { $argsForWorker += @('-Automatic','-ExpectedVersion',$ExpectedVersion) }
+        & powershell.exe @argsForWorker
         $rc = $LASTEXITCODE
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
     exit $rc
 }
 function SafePath($base, $p) {
     if ($p -notmatch '^(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$' -or $p -match '(^|/)\.{1,2}(/|$)' -or $p -match '(^|/)[^/]*\.$' -or $p -match '(^|/)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|/|$)') { throw "Invalid path: $p" }
-    if ($p -notmatch '^(?:(routes|image_editor|static|templates)/|(?:app\.py|start\.bat|start_guard\.ps1|requirements\.txt|setup_ffmpeg\.py|README\.md|LICENSE|\.gitignore|ANIMATION_LICENSE_NOTES\.md|update\.bat|updater\.ps1|version\.json|update_manifest\.json)$)' -or $p -match '(^|/)(\.env(\..*)?|config\.json|__pycache__|cache|usr-data|runtime|\.venv|venv)(/|$)|\.(log|db|sqlite3|pyc)(-|$)') { throw "Protected path: $p" }
+    if ($p -notmatch '^(?:(routes|image_editor|static|templates)/|(?:app\.py|start\.bat|start_guard\.ps1|requirements\.txt|setup_ffmpeg\.py|setup_dependencies\.py|README\.md|LICENSE|\.gitignore|ANIMATION_LICENSE_NOTES\.md|update\.bat|updater\.ps1|version\.json|update_manifest\.json)$)' -or $p -match '(^|/)(\.env(\..*)?|config\.json|__pycache__|cache|usr-data|runtime|\.venv|venv)(/|$)|\.(log|db|sqlite3|pyc)(-|$)') { throw "Protected path: $p" }
     $cur = $base
     foreach ($part in $p.Split('/')) {
         $cur = Join-Path $cur $part
@@ -56,7 +58,7 @@ try {
     if ((Get-Item -LiteralPath $data -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'usr-data is a reparse point.' }
     $lock = [IO.File]::Open((Join-Path $data 'application.lock'), 'OpenOrCreate','ReadWrite','None')
     # Legacy versions do not acquire the lock. Conservatively refuse while any Python process is running from this installation or has an app.py command line.
-    $running = Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(pythonw?|py)\.exe$' -and ($_.ExecutablePath -like "$Root\*" -or $_.CommandLine -match '(?i)\bapp\.py\b') }
+    $running = Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(pythonw?|py)\.exe$' -and ($_.ExecutablePath -like "$Root\*" -or (!$Automatic -and $_.CommandLine -match '(?i)\bapp\.py\b')) }
     if ($running) { throw 'Close the application and any app.py processes before updating.' }
     $backups = Join-Path $data 'update_backups'
     $null = New-Item -ItemType Directory -Force -Path $backups
@@ -73,11 +75,12 @@ try {
     $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/omesoftwarelab/PromptoriaStudio_illustration/releases/latest' -Headers @{'User-Agent'='PromptoriaStudio-Updater'}
     if ($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Invalid stable release.' }
     $latest = [version]$Matches[1]
+    if ($Automatic -and ($ExpectedVersion -notmatch '^\d+\.\d+\.\d+$' -or $latest -ne [version]$ExpectedVersion)) { throw 'Release changed. Check again.' }
     $current = $null
     if (Test-Path -LiteralPath (Join-Path $Root 'version.json')) { $current = [version](Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw | ConvertFrom-Json).version }
     Write-Host "Current: $current / Latest: $latest"
     if ($null -ne $current -and $current -ge $latest) { Write-Host 'No update required.'; exit 0 }
-    if ((Read-Host 'Update? [Y/N]') -notmatch '^[Yy]$') { exit 0 }
+    if (!$Automatic -and (Read-Host 'Update? [Y/N]') -notmatch '^[Yy]$') { exit 0 }
     $asset = @($release.assets | Where-Object name -eq 'PromptoriaStudio_illustration.zip')
     $checksum = @($release.assets | Where-Object name -eq 'PromptoriaStudio_illustration.zip.sha256')
     if ($asset.Count -ne 1 -or $checksum.Count -ne 1) { throw 'Release assets missing.' }

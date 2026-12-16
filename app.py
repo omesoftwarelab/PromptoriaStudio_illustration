@@ -78,6 +78,22 @@ TAG_BUILD_STATUS = {
 app = Flask(__name__)
 
 
+def update_background_busy():
+    from routes import animation_routes, slideshow_routes, manga_routes, prompt_list_routes
+    if TAG_BUILD_STATUS.get("running") or manga_routes.ACTIVE_JOB or prompt_list_routes.ACTIVE:
+        return True
+    for module in (animation_routes, slideshow_routes):
+        with module.lock:
+            if any(job.get("state") in ("queued", "running") for job in module.jobs.values()):
+                return True
+    return False
+
+
+from routes.update_runtime import install as install_update_runtime
+install_update_runtime(app, update_background_busy)
+
+
+
 def load_config() -> dict[str, Any]:
     if not CONFIG_PATH.exists():
         CONFIG_PATH.write_text(
@@ -1137,6 +1153,14 @@ def startup_ready():
     return "ready", 200
 
 
+@app.get("/api/launcher-ready")
+def launcher_ready():
+    token = os.environ.get("PROMPTORIA_LAUNCH_TOKEN", "")
+    if not token or request.headers.get("X-Launch-Token") != token:
+        return "Not found", 404
+    return "ready", 200
+
+
 if __name__ == "__main__":
 
     try:
@@ -1157,6 +1181,16 @@ if __name__ == "__main__":
             server = create_server(app, host=bind_host, port=port, threads=4)
         except OSError as exc:
             raise RuntimeError(f"ポート {port} を使用できません。config.json の port を確認してください: {exc}") from exc
+
+        launch_token = os.environ.get("PROMPTORIA_LAUNCH_TOKEN", "")
+        if re.fullmatch(r"[a-f0-9]{32}", launch_token):
+            state_path = BASE_DIR / "usr-data" / "launcher-state.json"
+            temp_path = state_path.with_suffix(".tmp")
+            temp_path.write_text(
+                json.dumps({"port": port, "token": launch_token}),
+                encoding="utf-8",
+            )
+            temp_path.replace(state_path)
 
         print(
             f"Promptoria Studio: {url}"
@@ -1184,7 +1218,8 @@ if __name__ == "__main__":
             except Exception as exc:
                 print(f"ブラウザ起動エラー: {exc}", flush=True)
 
-        threading.Thread(target=open_browser_when_ready, daemon=True).start()
+        if os.environ.get("PROMPTORIA_UPDATE_RESTART") != "1":
+            threading.Thread(target=open_browser_when_ready, daemon=True).start()
         # Muse専用ポート。既存APIや管理画面には転送しない。
         def muse_only(environ, start_response):
             if not environ.get("PATH_INFO", "").startswith("/api/muse/"):

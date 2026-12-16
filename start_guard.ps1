@@ -58,16 +58,85 @@ function Initialize-Python {
     }
 }
 
+
+# Only reuse a server that proves it belongs to this installation's launch.
+function Get-RunningUrl($statePath) {
+    try {
+        $state = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json
+        if ($state.token -notmatch '^[a-f0-9]{32}$' -or $state.port -lt 1 -or $state.port -gt 65535) { return $null }
+        $url = 'http://127.0.0.1:' + [int]$state.port
+        $req = [Net.HttpWebRequest]::Create($url + '/api/launcher-ready')
+        $req.Proxy = $null
+        $req.AllowAutoRedirect = $false
+        $req.Timeout = 1000
+        $req.ReadWriteTimeout = 1000
+        $req.Headers['X-Launch-Token'] = [string]$state.token
+        $response = $req.GetResponse()
+        try {
+            if ([int]$response.StatusCode -eq 200) { return $url }
+        } finally { $response.Dispose() }
+    } catch { return $null }
+    return $null
+}
+
 $lock = $null
 $rc = 1
+$ownsLaunch = $false
 try {
     $data = Join-Path $PSScriptRoot 'usr-data'
     $null = New-Item -ItemType Directory -Force -Path $data
-    $lock = [IO.File]::Open((Join-Path $data 'application.lock'),'OpenOrCreate','ReadWrite','None')
+    $statePath = Join-Path $data 'launcher-state.json'
+    try {
+        $lock = [IO.File]::Open((Join-Path $data 'application.lock'),'OpenOrCreate','ReadWrite','None')
+    } catch [IO.IOException] {
+        $code = $_.Exception.HResult -band 0xffff
+        if ($code -notin @(32, 33)) { throw }
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $url = Get-RunningUrl $statePath
+            if ($url) { Start-Process $url; exit 0 }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw 'Application is starting, updating, or not responding. Wait or close the original application window and retry.'
+    }
     if (Test-Path -LiteralPath (Join-Path $data 'update_backups/pending.json')) { throw 'Incomplete update. Run update.bat first.' }
+    # A surviving server may still exist if its launcher was terminated.
+    $url = Get-RunningUrl $statePath
+    if ($url) { Start-Process $url; exit 0 }
+    if (Test-Path -LiteralPath $statePath) { Remove-Item -LiteralPath $statePath -Force }
+    Remove-Item -LiteralPath (Join-Path $data 'update-request.json') -Force -ErrorAction SilentlyContinue
+    $env:PROMPTORIA_LAUNCH_TOKEN = [guid]::NewGuid().ToString('N')
+    $ownsLaunch = $true
     Initialize-Python
     & (Join-Path $PSScriptRoot 'start.bat') --guarded
     $rc = $LASTEXITCODE
-} catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter' | Out-Null }
-finally { if ($lock) { $lock.Dispose() } }
+} catch { Write-Host $_ -ForegroundColor Red }
+finally {
+    if ($ownsLaunch) {
+        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+        Remove-Item Env:PROMPTORIA_LAUNCH_TOKEN -ErrorAction SilentlyContinue
+    }
+    if ($lock) { $lock.Dispose() }
+}
+# The application has exited and the launch lock is released.
+if ($rc -eq 42 -and $ownsLaunch) {
+    $requestPath = Join-Path $data 'update-request.json'
+    try {
+        $job = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
+        Remove-Item -LiteralPath $requestPath -Force
+        if ($job.target -notmatch '^\d+\.\d+\.\d+$' -or $job.instance -notmatch '^[a-f0-9]{32}$') { throw 'Invalid update request.' }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'updater.ps1') -Root $PSScriptRoot -Automatic -ExpectedVersion $job.target
+        $updateRc = $LASTEXITCODE
+        $resultPath = Join-Path $data 'update-result.json'
+        [IO.File]::WriteAllText($resultPath, (@{instance=$job.instance;success=($updateRc -eq 0)} | ConvertTo-Json -Compress))
+        if (Test-Path -LiteralPath (Join-Path $data 'update_backups/pending.json')) { throw 'Update recovery required. Run update.bat.' }
+        $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'config.json') -Raw | ConvertFrom-Json
+        if ([string]$config.port -eq [string]$job.port) { $env:PROMPTORIA_UPDATE_RESTART = '1' }
+        # Start a fresh launcher rather than nesting launchers on every update.
+        Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c start.bat' -WorkingDirectory $PSScriptRoot
+        exit 0
+    } catch { Write-Host $_ -ForegroundColor Red; $rc = 1 }
+}
+# Keep the error visible without retaining the application lock.
+if ($rc -ne 0) { Read-Host 'Press Enter' | Out-Null }
 exit $rc

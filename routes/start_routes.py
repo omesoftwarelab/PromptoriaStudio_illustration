@@ -62,3 +62,8 @@ def network():
                 f.seek(max(0, log.stat().st_size - 4096)); lines = f.read().decode('utf-8', errors='replace').splitlines()
             if lines: last = lines[-1][:23]
     return jsonify(tailscale=dict(ip=ip, detail=detail, active=cfg['tailscale']), muse=dict(enabled=c['enabled'], url=current_app.config.get('EXTERNAL_API_URL'), last_api_access=last))
+
+@start_bp.route('/api/start/update-status', methods=['GET', 'POST'])
+def update_status():
+    from routes.update_status import check
+    return jsonify(check(current_app.root_path, force=request.method == 'POST'))

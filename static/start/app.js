@@ -21,3 +21,44 @@ $('urlForm').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;
 $('closeGuide').onclick=$('later').onclick=()=>{if(!saving)$('guide').close();};$('guide').addEventListener('cancel',e=>{if(saving)e.preventDefault();});$('networkSettings').onclick=()=>{$('guide').close();$('openAppSettings').click();};$('appSettingsDialog').addEventListener('close',refresh);refresh();setInterval(()=>{if(!document.hidden&&!$('guide').open&&!$('appSettingsDialog').open)refresh();},30000);
 
 document.addEventListener("tag-dictionary-built",refresh);document.getElementById("closeTagBuildModal").addEventListener("click",refresh);
+
+// Release information is independent of service connection checks.
+let checkingUpdate=false, updateTarget=null;
+async function checkUpdate(force=false){
+ if(checkingUpdate)return;
+ checkingUpdate=true;
+ const button=$('checkUpdate'), status=$('updateStatus'), notes=$('updateNotes');
+ button.disabled=true; $('applyUpdate').hidden=true; updateTarget=null; status.textContent='確認中…'; status.dataset.available='false';
+ try{
+  const d=await api('/api/start/update-status',{method:force?'POST':'GET'});
+  $('updateVersion').textContent='Version '+(d.current||'不明（開発版など）');
+  status.textContent=d.status==='available'?`新しいバージョン v${d.latest} が利用可能です`:d.status==='current'?'最新版を使用しています':d.status==='unknown'?`公開最新版：v${d.latest}（現在のバージョン不明）`:'更新情報を取得できませんでした';
+  status.dataset.available=String(d.status==='available');
+  updateTarget=d.status==='available'?d.latest:null; $('applyUpdate').hidden=!updateTarget;
+  notes.hidden=!d.release_url||!['available','unknown'].includes(d.status);
+  if(d.release_url)notes.href=d.release_url;
+  $('updateCheckedAt').textContent=d.checked_at?'最終確認：'+new Date(d.checked_at*1000).toLocaleString():'';
+ }catch(e){status.textContent='更新情報を取得できませんでした';notes.hidden=true;}
+ finally{checkingUpdate=false;button.disabled=false;}
+}
+$('checkUpdate').onclick=()=>checkUpdate(true);
+checkUpdate();
+
+$('applyUpdate').onclick=async()=>{
+ if(!updateTarget || !confirm(`v${updateTarget} に更新します。\n他のタブの編集中のプロジェクトを保存し、Museの作業および生成・出力処理を終了してから実行してください。\nアップデートしますか？`))return;
+ $('applyUpdate').disabled=true; $('checkUpdate').disabled=true;
+ try{
+  await api('/api/start/apply-update',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Instance':document.querySelector('meta[name=studio-instance]').content},body:JSON.stringify({target:updateTarget})});
+  window.StudioUpdate.waiting();
+ }catch(e){$('updateStatus').textContent=e.message; $('applyUpdate').disabled=false; $('checkUpdate').disabled=false;}
+};
+api('/api/update/runtime').then(d=>{
+ const r=d.result;
+ if(r && r.instance && r.instance!==d.instance){
+  const key='studio-update-result-'+r.instance;
+  if(sessionStorage.getItem(key))return;
+  sessionStorage.setItem(key,'1');
+  $('updateResult').hidden=false;
+  $('updateResult').textContent=r.success?'アップデート処理が完了しました。':'アップデートに失敗しました。更新コンソールを確認してください。';
+ }
+}).catch(()=>{});
