@@ -1,28 +1,74 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Promptoria Studio illustration</title><link rel="stylesheet" href="/static/start/style.css"><link rel="stylesheet" href="/static/common/navigation.css"><link rel="stylesheet" href="/static/common/tag_build.css"></head><body>
-<main class="home"><header class="studio-header studio-index home-header">{% include "common/navigation.html" %}<div><h1>Promptoria Studio illustration</h1><p>イラスト制作・編集ツール</p></div><div><button id="openAppSettings">アプリケーション設定</button></div></header>
-<section><div class="section-heading"><h2>初期設定・接続状況</h2><button id="refresh">接続を確認する</button></div><p>初めて利用する場合は、必要なサービスの「使い方・設定」を開いてください。すべての接続設定を行う必要はありません。</p>
+<!doctype html>
+<html lang="ja">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Promptoria Studio illustration</title>
+        <link rel="stylesheet" href="/static/start/style.css">
+        <link rel="stylesheet" href="/static/common/navigation.css">
+        <link rel="stylesheet" href="/static/common/tag_build.css">
+    </head>
+    <body>
+<main class="home">
+            <header class="studio-header studio-index home-header">
+                {% include "common/navigation.html" %}
+                <div>
+                    <h1>Promptoria Studio illustration</h1>
+                    <p>イラスト制作・編集ツール</p>
+                </div>
+                <div><button id="openAppSettings">アプリケーション設定</button></div>
+            </header>
+<section>
+                <div class="section-heading">
+                    <h2>初期設定・接続状況</h2><button id="refresh">接続を確認する</button></div>
+                <p>初めて利用する場合は、必要なサービスの「使い方・設定」を開いてください。すべての接続設定を行う必要はありません。</p>
 <div class="services">
 {% for key,name,description in [('tailscale','Tailscale','Museとの外部API連携'),('rikai','Rikai','プロンプトの翻訳'),('forge','Forge Neo','イラスト生成・再生成'),('muse','Muse','AIによる制作支援'),('tags','タグ辞書','タグの検索・日本語訳')] %}
-<article class="service"><div class="section-heading"><h3>{{name}}</h3><span class="state" id="{{key}}State">確認中</span></div><p>{{description}}</p><p class="detail" id="{{key}}Detail"></p>{% if key == "tags" %}<button id="openTagBuildModal">使い方・データ構築</button>{% else %}<button data-guide="{{key}}">使い方・設定</button>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div><p id="forgeLaunchStatus" role="status"></p>{% endif %}</article>
-{% endfor %}</div><p id="checkedAt" role="status"></p></section>
-<section><h2>制作メニュー</h2><div class="menu">
+<article class="service">
+                        <div class="section-heading">
+                            <h3>{{name}}</h3><span class="state" id="{{key}}State">確認中</span></div>
+                        <p>{{description}}</p>
+                        <p class="detail" id="{{key}}Detail"></p>{% if key == "tags" %}<button id="openTagBuildModal">使い方・データ構築</button>{% else %}<button data-guide="{{key}}">使い方・設定</button>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div>
+                        <p id="forgeLaunchStatus" role="status"></p>{% endif %}</article>
+{% endfor %}</div>
+                <p id="checkedAt" role="status"></p>
+            </section>
+<section>
+                <h2>制作メニュー</h2>
+                <div class="menu">
 {% for url,name,description in [('/prompt/','プロンプト作成','タグ・翻訳・画像生成'),('/prompt-list/','プロンプトリスト','複数のプロンプトを管理'),('/viewer/','画像ビューワー','生成画像の閲覧・編集'),('/lora/','キャラLoRA用のデータ作成','学習素材の準備'),('/lora-training/','LoRA学習','TrainTrainで学習'),('/object-editor/','領域抽出・画像合成','部分抽出・合成'),('/background/','一括背景除去','画像の背景を除去'),('/image-editor/','文字入れ・セリフ入れ','文字や吹き出しの追加'),('/animation/','アニメーション作成','イラストを動かす'),('/slideshow/','スライドショー作成','画像・動画をつなぐ'),('/manga/','漫画作成','コマ割り・セリフ・画像生成')] %}
-<a href="{{url}}" data-studio-page><strong>{{name}}</strong><small>{{description}}</small></a>{% endfor %}</div></section>
+<a href="{{url}}" data-studio-page><strong>{{name}}</strong><small>{{description}}</small></a>{% endfor %}</div>
+            </section>
 
 <section class="service update-panel" aria-label="バージョン情報">
-<div class="section-heading"><div><h3>Promptoria Studio illustration</h3><small id="updateVersion">Version 確認中</small></div><div><button id="checkUpdate">更新を確認</button> <button id="applyUpdate" hidden>アップデート</button></div></div>
-<p id="updateResult" role="status" hidden></p><p id="updateStatus" role="status">確認中…</p>
+<div class="section-heading">
+                    <div>
+                        <h3>Promptoria Studio illustration</h3><small id="updateVersion">Version 確認中</small></div>
+                    <div><button id="checkUpdate">更新を確認</button> <button id="applyUpdate" hidden>アップデート</button></div>
+                </div>
+<p id="updateResult" role="status" hidden></p>
+                <p id="updateStatus" role="status">確認中…</p>
 <div class="section-heading"><small id="updateCheckedAt"></small><a id="updateNotes" target="_blank" rel="noopener noreferrer" hidden>リリースノート</a></div>
 </section>
 </main>
-<dialog id="guide"><header class="section-heading"><h2 id="guideTitle"></h2><button id="closeGuide" aria-label="閉じる">×</button></header><div id="guideText"></div><form id="urlForm" hidden><label>接続先URL<input id="serviceUrl" type="url" required></label><button type="submit">保存して接続確認</button></form>  <section class="external-settings" id="forgeLauncherSettings" hidden>
+<dialog id="guide">
+            <header class="section-heading">
+                <h2 id="guideTitle"></h2><button id="closeGuide" aria-label="閉じる">×</button></header>
+            <div id="guideText"></div>
+            <form id="urlForm" hidden><label>接続先URL<input id="serviceUrl" type="url" required></label><button type="submit">保存して接続確認</button></form>  <section class="external-settings" id="forgeLauncherSettings" hidden>
     <h2>Forge Neo起動設定</h2>
     <label>起動BATファイル<input id="forgeBatPath" type="text" style="display:block;width:100%;box-sizing:border-box;margin:6px 0"></label>
     <div class="external-actions"><button type="button" id="forgeBatBrowse">参照</button><button type="button" id="forgeBatSave">保存</button></div>
     <p id="forgeBatMessage" role="status" aria-live="polite"></p>
   </section>
-<button id="networkSettings" hidden>接続・認証設定を開く</button><p id="guideStatus" role="status"></p></dialog>
+<button id="networkSettings" hidden>接続・認証設定を開く</button><p id="guideStatus" role="status"></p>
+        </dialog>
 {% include "common/tag_build.html" %}
 {% include 'common/app_settings.html' %}
 <script src="/static/common/tag_build.js"></script>
-<script src="/static/common/app_settings.js"></script><script src="/static/start/app.js"></script><script src="/static/start/forge-launch.js"></script><script src="/static/common/navigation.js"></script></body></html>
+<script src="/static/common/app_settings.js"></script>
+        <script src="/static/start/app.js"></script>
+        <script src="/static/start/forge-launch.js"></script>
+        <script src="/static/common/navigation.js"></script>
+    </body>
+</html>

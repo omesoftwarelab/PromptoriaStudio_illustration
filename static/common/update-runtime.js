@@ -1,6 +1,8 @@
 (() => {
   'use strict';
-  const instance = document.querySelector('meta[name="studio-instance"]').content;
+  const instanceMeta = document.querySelector('meta[name="studio-instance"]');
+  const revision = document.querySelector('meta[name="studio-revision"]').content;
+  let instance = instanceMeta.content;
   const original = window.fetch.bind(window);
   const runtime = '/api/update/runtime';
   let stale = false, checking = false;
@@ -24,7 +26,7 @@
   function changed() {
     stale = true;
     if (location.pathname === '/') { location.reload(); return; }
-    show('アプリケーションが再起動されました。最新の画面を使用するには再読み込みしてください。未保存の編集内容は失われます。', true);
+    show('アプリケーションのコードが更新されました。最新の画面を使用するには再読み込みしてください。未保存の編集内容は失われます。', true);
   }
   async function poll() {
     if (checking || stale) return;
@@ -33,8 +35,25 @@
       const r = await original(runtime, {cache:'no-store', signal:AbortSignal.timeout(3000)});
       if (!r.ok) return;
       const d = await r.json();
-      if (d.instance !== instance) changed();
-      else if (d.stopping) show('アップデート中です。再起動を待っています。', false);
+      // A different process alone does not invalidate the browser's editing state.
+      if (d.revision !== revision) {
+        changed();
+        return;
+      }
+      if (d.instance !== instance) {
+        instance = d.instance;
+        instanceMeta.content = instance;
+        const dialog = document.getElementById('studioUpdateNotice');
+        if (dialog?.open && !d.stopping) {
+          dialog.close();
+          // Only the start screen needs to reset its update controls/result.
+          if (location.pathname === '/') {
+            location.reload();
+            return;
+          }
+        }
+      }
+      if (d.stopping) show('アップデート中です。再起動を待っています。', false);
     } catch (_) { /* server may be temporarily offline */ }
     finally { checking = false; }
   }

@@ -1,7 +1,7 @@
-import {decorateCopy, copyText} from "../shared/copy.js";
-import {CropTool} from './crop.js';
-import {api,saveProject,downloadProject,readFile,imageFrom} from './project.js';
-const $=id=>document.getElementById(id);
+import { decorateCopy, copyText } from "../shared/copy.js";
+import { CropTool } from './crop.js';
+import { api, saveProject, downloadProject, readFile, imageFrom } from './project.js';
+const $ = id => document.getElementById(id);
 
 
 const MAX_REFERENCES = 5;
@@ -36,12 +36,32 @@ const fresh = () => ({
 
 
 
-let state=fresh(),dirty=false,busy=false,editing=null,savedTitle=null,dragIndex=null;
-const cache=new Map();
-const uid=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random()}`;
-function changed(){dirty=true;$('status').textContent='未保存の変更あり';}
-function report(e){alert(e.message||String(e));}
-function run(fn){return async()=>{if(busy)return;busy=true;const controls=[...document.querySelectorAll('button,input,textarea,select')].filter(e=>!e.disabled);controls.forEach(e=>e.disabled=true);try{await fn();}catch(e){report(e);}finally{busy=false;controls.forEach(e=>e.disabled=false);}};}
+let state = fresh(), dirty = false, busy = false, editing = null, savedTitle = null, dragIndex = null;
+const cache = new Map();
+const uid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+function changed() {
+    dirty = true;
+    $('status').textContent = '未保存の変更あり';
+}
+function report(e) {
+    alert(e.message || String(e));
+}
+function run(fn) {
+    return async () => {
+        if (busy) return;
+        busy = true;
+        const controls = [...document.querySelectorAll('button,input,textarea,select')].filter(e => !e.disabled);
+        controls.forEach(e => e.disabled = true);
+        try {
+            await fn();
+        } catch (e) {
+            report(e);
+        } finally {
+            busy = false;
+            controls.forEach(e => e.disabled = false);
+        }
+    };
+}
 
 // 出力画像のキャッシュ
 const cropCache = new Map();
@@ -89,31 +109,74 @@ function syncCropSize() {
 
 
 
-function el(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;}
-function button(text,fn){const b=el('button',text);b.type='button';b.onclick=()=>{if(!busy)Promise.resolve().then(fn).catch(report);};return b;}
-async function copy(text){await navigator.clipboard.writeText(text);}
+function el(tag, text) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    return e;
+}
+function button(text, fn) {
+    const b = el('button', text);
+    b.type = 'button';
+    b.onclick = () => {
+        if (!busy) Promise.resolve().then(fn).catch(report);
+    };
+    return b;
+}
+async function copy(text) {
+    await navigator.clipboard.writeText(text);
+}
 function referenceCopyButton(text) {
     const b = decorateCopy(el('button'));
     b.type = 'button';
-    b.onclick = () => { if (!busy) copyText(text, b).catch(report); };
+    b.onclick = () => {
+        if (!busy) copyText(text, b).catch(report);
+    };
     return b;
 }
-function preview(url){$('previewImage').src=url;$('preview').showModal();}
-$('closePreview').onclick=()=>$('preview').close();
-async function getImage(source){if(!cache.has(source.id))cache.set(source.id,await imageFrom(source.url));return cache.get(source.id);}
-function renderRefs(){
-    const box=$('refs'); box.replaceChildren();
-    $('refCount').textContent=`${state.references.length}/${MAX_REFERENCES}枚`;
-    for(const r of state.references){
-        const row=el('div'); row.className='ref-thumb';
-        const open=button('',()=>preview(r.url)); open.className='ref-image'; open.setAttribute('aria-label',r.name+'を拡大');
-        const img=el('img'); img.src=r.url; img.alt=r.name; open.append(img);
-        const remove=button('×',()=>{state.references=state.references.filter(x=>x!==r);renderRefs();changed();});
-        remove.className='ref-remove'; remove.setAttribute('aria-label',r.name+'を登録解除');
-        row.append(open,remove); box.append(row);
+function preview(url) {
+    $('previewImage').src = url;
+    $('preview').showModal();
+}
+$('closePreview').onclick = () => $('preview').close();
+async function getImage(source) {
+    if (!cache.has(source.id)) cache.set(source.id, await imageFrom(source.url));
+    return cache.get(source.id);
+}
+function renderRefs() {
+    const box = $('refs');
+    box.replaceChildren();
+    $('refCount').textContent = `${state.references.length}/${MAX_REFERENCES}枚`;
+    for (const r of state.references) {
+        const row = el('div');
+        row.className = 'ref-thumb';
+        const open = button('', () => preview(r.url));
+        open.className = 'ref-image';
+        open.setAttribute('aria-label', r.name + 'を拡大');
+        const img = el('img');
+        img.src = r.url;
+        img.alt = r.name;
+        open.append(img);
+        const remove = button('×', () => {
+            state.references = state.references.filter(x => x !== r);
+            renderRefs();
+            changed();
+        });
+        remove.className = 'ref-remove';
+        remove.setAttribute('aria-label', r.name + 'を登録解除');
+        row.append(open, remove);
+        box.append(row);
     }
 }
-function renderSources(){const s=$('sources');s.replaceChildren();for(const src of state.sources){const o=el('option',src.name);o.value=src.id;s.append(o);}s.value=state.selectedSource||'';}
+function renderSources() {
+    const s = $('sources');
+    s.replaceChildren();
+    for (const src of state.sources) {
+        const o = el('option', src.name);
+        o.value = src.id;
+        s.append(o);
+    }
+    s.value = state.selectedSource || '';
+}
 
 
 async function selectSource(id) {
@@ -226,116 +289,141 @@ async function thumb(item) {
 }
 
 
-async function renderItems(){
-    const box=$('items');
+async function renderItems() {
+    const box = $('items');
     box.replaceChildren();
-    $('count').textContent=`${state.items.length}枚`;
-    for(const [i,item] of state.items.entries()){const row=el('div');
-        row.className='entry';const left=el('div'),img=el('img');
-        img.src=await thumb(item);img.onclick=()=>preview(img.src);
+    $('count').textContent = `${state.items.length}枚`;
+    for (const [i, item] of state.items.entries()) {
+        const row = el('div');
+        row.className = 'entry';
+        const left = el('div'), img = el('img');
+        img.src = await thumb(item);
+        img.onclick = () => preview(img.src);
         left.append(
             img,
-            el('div',`${String(i+1).padStart(3,'0')}.png`),
+            el('div', `${String(i + 1).padStart(3, '0')}.png`),
             el(
                 'small',
                 `${(item.output ?? item.rect).w} × ${(item.output ?? item.rect).h} px`
             ));
-            const right=el('div'),ta=el('textarea');
-            ta.dataset.promptTranslate="";ta.value=item.caption;ta.placeholder='個別キャプション';
-            ta.oninput=()=>{item.caption=ta.value;changed();
+        const right = el('div'), ta = el('textarea');
+        ta.dataset.promptTranslate = "";
+        ta.value = item.caption;
+        ta.placeholder = '個別キャプション';
+        ta.oninput = () => {
+            item.caption = ta.value;
+            changed();
 
         };
-        const bar=el('div');
-        bar.className='toolbar';
-        const handle=el('button','↕ 並び替え');
-        handle.draggable=true;
-        handle.ondragstart=e=>{if(busy){
+        const bar = el('div');
+        bar.className = 'toolbar';
+        const handle = el('button', '↕ 並び替え');
+        handle.draggable = true;
+        handle.ondragstart = e => {
+            if (busy) {
+                e.preventDefault();
+                return;
+            }
+            dragIndex = i;
+            e.dataTransfer.setData('text/plain', String(i));
+            row.classList.add('dragging');
+        };
+        handle.ondragend = () => {
+            dragIndex = null;
+            row.classList.remove('dragging');
+        };
+        row.ondragover = e => {
+            if (dragIndex !== null) e.preventDefault();
+        };
+        row.ondrop = async e => {
             e.preventDefault();
-            return;
-        }
-        dragIndex=i;
-        e.dataTransfer.setData('text/plain',String(i));
-        row.classList.add('dragging');
-    };
-    handle.ondragend=()=>{dragIndex=null;
-        row.classList.remove('dragging');
-    };
-    row.ondragover=e=>{if(dragIndex!==null)e.preventDefault();};
-    row.ondrop=async e=>{e.preventDefault();
-        if(dragIndex===null||busy)return;
-        const [m]=state.items.splice(dragIndex,1);
-        state.items.splice(i,0,m);
-        dragIndex=null;
-        changed();
-        await renderItems();
-    };
-    bar.append(handle,button('再トリミング',async()=>{
-        await selectSource(item.sourceId);
+            if (dragIndex === null || busy) return;
+            const [m] = state.items.splice(dragIndex, 1);
+            state.items.splice(i, 0, m);
+            dragIndex = null;
+            changed();
+            await renderItems();
+        };
+        bar.append(handle, button('再トリミング', async () => {
+            await selectSource(item.sourceId);
 
-editing = item.id;
+            editing = item.id;
 
-const size = item.output ?? item.rect;
+            const size = item.output ?? item.rect;
 
-const presets = [
-    [1, 1],
-    [1, 2],
-    [2, 1],
-    [3, 4],
-    [4, 3]
-];
+            const presets = [
+                [1, 1],
+                [1, 2],
+                [2, 1],
+                [3, 4],
+                [4, 3]
+            ];
 
-const ratio = size.w / size.h;
+            const ratio = size.w / size.h;
 
-const nearest = presets.reduce(
-    (best, pair) =>
-        Math.abs(pair[0] / pair[1] - ratio) <
-        Math.abs(best[0] / best[1] - ratio)
-            ? pair
-            : best
-);
+            const nearest = presets.reduce(
+                (best, pair) =>
+                    Math.abs(pair[0] / pair[1] - ratio) <
+                        Math.abs(best[0] / best[1] - ratio)
+                        ? pair
+                        : best
+            );
 
-$('ratio').value = nearest.join(':');
+            $('ratio').value = nearest.join(':');
 
-if (item.output) {
-    $('cropSize').value = String(
-        Math.max(
-            item.output.w,
-            item.output.h
-        )
-    );
+            if (item.output) {
+                $('cropSize').value = String(
+                    Math.max(
+                        item.output.w,
+                        item.output.h
+                    )
+                );
+            }
+
+            crop.enabled = true;
+
+            syncCropSize();
+
+            // 旧形式で比率が異なる場合は
+            // 選択枠を対応比率に合わせる
+            const r = item.rect;
+
+            const w = Math.min(
+                r.w,
+                r.h * crop.ratio
+            );
+
+            const h = w / crop.ratio;
+
+            crop.rect = {
+                x: r.x + (r.w - w) / 2,
+                y: r.y + (r.h - h) / 2,
+                w,
+                h
+            };
+
+            $('crop').classList.add('active');
+            $('add').textContent = '更新';
+
+            crop.draw();
+
+            $('canvas').scrollIntoView({
+                block: 'center'
+            });
+        }), button('削除', async () => {
+            if (editing === item.id) {
+                editing = null;
+                $('add').textContent = '追加';
+            }
+            state.items = state.items.filter(x => x !== item);
+            changed();
+            await renderItems();
+        }));
+        right.append(ta, bar);
+        row.append(left, right);
+        box.append(row);
+    }
 }
-
-crop.enabled = true;
-
-syncCropSize();
-
-// 旧形式で比率が異なる場合は
-// 選択枠を対応比率に合わせる
-const r = item.rect;
-
-const w = Math.min(
-    r.w,
-    r.h * crop.ratio
-);
-
-const h = w / crop.ratio;
-
-crop.rect = {
-    x: r.x + (r.w - w) / 2,
-    y: r.y + (r.h - h) / 2,
-    w,
-    h
-};
-
-$('crop').classList.add('active');
-$('add').textContent = '更新';
-
-crop.draw();
-
-$('canvas').scrollIntoView({
-    block: 'center'
-});
-    }),button('削除',async()=>{if(editing===item.id){editing=null;$('add').textContent='追加';}state.items=state.items.filter(x=>x!==item);changed();await renderItems();}));right.append(ta,bar);row.append(left,right);box.append(row);}}
 
 // プロジェクトの表示
 async function render() {
@@ -378,7 +466,7 @@ $('museLoraMessage').onclick = run(async () => {
     if (dirty || savedTitle !== state.title || !savedTitle) throw Error('先にプロジェクトを保存してください。');
     if (state.references.length > MAX_REFERENCES) throw Error('参考画像を5枚以下にして保存してください。');
     if (!state.references.length) throw Error('参考画像を登録して保存してください。');
-    const response = await fetch('/api/prompt-list/control', {cache: 'no-store'});
+    const response = await fetch('/api/prompt-list/control', { cache: 'no-store' });
     const c = await response.json();
     if (!response.ok) throw Error(c.error || response.status);
     if (!c.enabled || !c.url || !c.token) throw Error('設定画面でMuse APIと接続先を設定してください。');
@@ -406,45 +494,88 @@ $('museLoraMessage').onclick = run(async () => {
     $('status').textContent = 'Museへの一括指示メッセージをコピーしました。';
 });
 
-function drop(zone,input,openButton,handler){
-    const area=$(zone), picker=$(input);
-    const load=async files=>{
-        if(busy||!files.length)return;
-        busy=true;
-        try{for(const f of files)await handler(f);}
-        catch(e){report(e);}
-        finally{busy=false;picker.value='';}
+function drop(zone, input, openButton, handler) {
+    const area = $(zone), picker = $(input);
+    const load = async files => {
+        if (busy || !files.length) return;
+        busy = true;
+        try {
+            for (const f of files) await handler(f);
+        }
+        catch (e) {
+            report(e);
+        }
+        finally {
+            busy = false;
+            picker.value = '';
+        }
     };
-    const isFileDrag=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
-    $(openButton).onclick=()=>{if(!busy)picker.click();};
-    picker.onchange=e=>load([...e.target.files]);
-    let depth=0;
-    area.ondragenter=e=>{
-        if(!isFileDrag(e))return;
-        e.preventDefault();depth++;
-        area.classList.add('over');
+    const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    $(openButton).onclick = () => {
+        if (!busy) picker.click();
     };
-    area.ondragover=e=>{
-        if(!isFileDrag(e))return;
+    picker.onchange = e => load([...e.target.files]);
+    let depth = 0;
+    area.ondragenter = e => {
+        if (!isFileDrag(e)) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect=busy?'none':'copy';
+        depth++;
         area.classList.add('over');
     };
-    area.ondragleave=()=>{
-        depth=Math.max(0,depth-1);
-        if(!depth)area.classList.remove('over');
+    area.ondragover = e => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+        area.classList.add('over');
     };
-    area.ondrop=e=>{
-        if(!isFileDrag(e))return;
-        e.preventDefault();depth=0;
+    area.ondragleave = () => {
+        depth = Math.max(0, depth - 1);
+        if (!depth) area.classList.remove('over');
+    };
+    area.ondrop = e => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        depth = 0;
         area.classList.remove('over');
         load([...e.dataTransfer.files]);
     };
 }
-drop('refDrop','refInput','refOpen',async f=>{if(state.references.length>=MAX_REFERENCES)throw Error('参考画像は最大5枚です。');const url=await readFile(f);await imageFrom(url);const form=new FormData();form.append('image',f);const {positive}=await api('metadata',{method:'POST',body:form});state.references.push({id:uid(),name:f.name,url,positive});renderRefs();changed();});
-drop('sourceDrop','sourceInput','sourceOpen',async f=>{const url=await readFile(f);await imageFrom(url);const src={id:uid(),name:f.name,url};state.sources.push(src);await selectSource(src.id);changed();});
-$('sources').onchange=async()=>{if(busy)return;await selectSource($('sources').value);changed();};
-$('removeSource').onclick=async()=>{if(busy)return;const id=state.selectedSource;if(state.items.some(x=>x.sourceId===id)){alert('この元画像を使用する学習データが残っています。');return;}state.sources=state.sources.filter(x=>x.id!==id);cache.delete(id);await selectSource(state.sources[0]?.id||null);changed();};
+drop('refDrop', 'refInput', 'refOpen', async f => {
+    if (state.references.length >= MAX_REFERENCES) throw Error('参考画像は最大5枚です。');
+    const url = await readFile(f);
+    await imageFrom(url);
+    const form = new FormData();
+    form.append('image', f);
+    const { positive } = await api('metadata', { method: 'POST', body: form });
+    state.references.push({ id: uid(), name: f.name, url, positive });
+    renderRefs();
+    changed();
+});
+drop('sourceDrop', 'sourceInput', 'sourceOpen', async f => {
+    const url = await readFile(f);
+    await imageFrom(url);
+    const src = { id: uid(), name: f.name, url };
+    state.sources.push(src);
+    await selectSource(src.id);
+    changed();
+});
+$('sources').onchange = async () => {
+    if (busy) return;
+    await selectSource($('sources').value);
+    changed();
+};
+$('removeSource').onclick = async () => {
+    if (busy) return;
+    const id = state.selectedSource;
+    if (state.items.some(x => x.sourceId === id)) {
+        alert('この元画像を使用する学習データが残っています。');
+        return;
+    }
+    state.sources = state.sources.filter(x => x.id !== id);
+    cache.delete(id);
+    await selectSource(state.sources[0]?.id || null);
+    changed();
+};
 
 // トリミングモード切り替え
 $('crop').onclick = () => {
@@ -531,11 +662,56 @@ $('add').onclick = run(async () => {
 });
 
 
-function canLeave(){return !dirty||confirm('未保存の変更を破棄しますか？');}
-async function save(){if(state.references.length>MAX_REFERENCES){alert('参考画像を5枚以下にしてください。');return false;}if(!state.title.trim()){alert('タイトルを入力してください。');return false;}if(state.items.some(x=>!x.caption.trim())&&!confirm('個別キャプションが空欄の画像があります。保存しますか？'))return false;if(savedTitle!==state.title){const {projects}=await api('projects');if(projects.some(x=>x.toLowerCase()===state.title.toLowerCase())&&!confirm('同名プロジェクトを上書きしますか？'))return false;}await saveProject(state);savedTitle=state.title;dirty=false;$('status').textContent='保存済み';return true;}
-$('save').onclick=run(save);$('download').onclick=run(async()=>{if(dirty||savedTitle!==state.title){if(!await save())return;}await downloadProject(state.title);});
-$('new').onclick=run(async()=>{if(!canLeave())return;state=fresh();cache.clear();cropCache.clear();savedTitle=null;dirty=false;await render();$('status').textContent='未保存';});
-$('open').onclick=run(async()=>{if(!canLeave())return;const {projects}=await api('projects');$('projectList').replaceChildren(...projects.map(p=>{const o=el('option',p);o.value=p;return o;}));$('picker').showModal();});
+function canLeave() {
+    return !dirty || confirm('未保存の変更を破棄しますか？');
+}
+async function save() {
+    if (state.references.length > MAX_REFERENCES) {
+        alert('参考画像を5枚以下にしてください。');
+        return false;
+    }
+    if (!state.title.trim()) {
+        alert('タイトルを入力してください。');
+        return false;
+    }
+    if (state.items.some(x => !x.caption.trim()) && !confirm('個別キャプションが空欄の画像があります。保存しますか？')) return false;
+    if (savedTitle !== state.title) {
+        const { projects } = await api('projects');
+        if (projects.some(x => x.toLowerCase() === state.title.toLowerCase()) && !confirm('同名プロジェクトを上書きしますか？')) return false;
+    }
+    await saveProject(state);
+    savedTitle = state.title;
+    dirty = false;
+    $('status').textContent = '保存済み';
+    return true;
+}
+$('save').onclick = run(save);
+$('download').onclick = run(async () => {
+    if (dirty || savedTitle !== state.title) {
+        if (!await save()) return;
+    }
+    await downloadProject(state.title);
+});
+$('new').onclick = run(async () => {
+    if (!canLeave()) return;
+    state = fresh();
+    cache.clear();
+    cropCache.clear();
+    savedTitle = null;
+    dirty = false;
+    await render();
+    $('status').textContent = '未保存';
+});
+$('open').onclick = run(async () => {
+    if (!canLeave()) return;
+    const { projects } = await api('projects');
+    $('projectList').replaceChildren(...projects.map(p => {
+        const o = el('option', p);
+        o.value = p;
+        return o;
+    }));
+    $('picker').showModal();
+});
 
 $('deleteSavedProject').onclick = run(async () => {
     const title = $('projectList').value;
@@ -543,17 +719,19 @@ $('deleteSavedProject').onclick = run(async () => {
     if (!confirm(`「${title}」のプロジェクトと学習データをごみ箱に移動しますか？`)) return;
     await api('delete', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({title})
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title })
     });
     if (savedTitle !== null && savedTitle.toLowerCase() === title.toLowerCase()) {
         savedTitle = null;
         dirty = true;
         $('status').textContent = '未保存の変更あり';
     }
-    const {projects} = await api('projects');
+    const { projects } = await api('projects');
     $('projectList').replaceChildren(...projects.map(p => {
-        const o = el('option', p); o.value = p; return o;
+        const o = el('option', p);
+        o.value = p;
+        return o;
     }));
     $('projectList').selectedIndex = -1;
 });
@@ -600,7 +778,7 @@ $('confirmOpen').onclick = run(async () => {
 
     cache.clear();
     cropCache.clear();
-    
+
     savedTitle = title;
     dirty = hadCommon || needsPromptMigration;
 
@@ -613,23 +791,38 @@ $('confirmOpen').onclick = run(async () => {
     $('picker').close();
 });
 
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload', e => {
+    if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+});
 render().catch(report);
 
-$('trainLora').onclick=()=>{if(dirty||!savedTitle){alert("先にプロジェクトを保存してください。");return;}window.StudioTabs.open("/lora-training/?project="+encodeURIComponent(savedTitle));};
+$('trainLora').onclick = () => {
+    if (dirty || !savedTitle) {
+        alert("先にプロジェクトを保存してください。");
+        return;
+    }
+    window.StudioTabs.open("/lora-training/?project=" + encodeURIComponent(savedTitle));
+};
 
 // AIへの依頼方法は画面の表示だけを切り替える。
 (() => {
     const key = 'promptoria.lora.requestMode';
     let mode = 'muse';
-    try { if (localStorage.getItem(key) === 'manual') mode = 'manual'; } catch (_) {}
+    try {
+        if (localStorage.getItem(key) === 'manual') mode = 'manual';
+    } catch (_) { }
     function setMode(next) {
         const manual = next === 'manual';
         $('loraManualMessages').hidden = !manual;
         $('loraMuseMessages').hidden = manual;
         $('loraModeMuse').setAttribute('aria-pressed', String(!manual));
         $('loraModeManual').setAttribute('aria-pressed', String(manual));
-        try { localStorage.setItem(key, next); } catch (_) {}
+        try {
+            localStorage.setItem(key, next);
+        } catch (_) { }
     }
     $('loraModeMuse').addEventListener('click', () => setMode('muse'));
     $('loraModeManual').addEventListener('click', () => setMode('manual'));

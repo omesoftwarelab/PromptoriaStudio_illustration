@@ -8,9 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Dela+Gothic+One&family=DotGothic16&family=Kiwi+Maru:wght@500&family=Kosugi+Maru&family=M+PLUS+1p:wght@700;900&family=Montserrat:wght@800&family=Pacifico&family=Potta+One&family=Shippori+Mincho:wght@700&family=Yuji+Boku&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/common/navigation.css"></head>
+<link rel="stylesheet" href="/static/common/navigation.css">
+    </head>
 <body>
-<header class="studio-header studio-image-editor topbar">{% include "common/navigation.html" %}
+<header class="studio-header studio-image-editor topbar">
+            {% include "common/navigation.html" %}
   <strong>ImageEditor</strong>
   <div class="actions">
     <button id="undoButton" disabled>↶ 戻す</button>
@@ -22,8 +24,13 @@
   </div>
 </header>
 <main class="workspace">
-  <aside class="tool-rail" aria-label="追加ツール"><button type="button" class="tool-button" data-tool="image" aria-label="画像" title="画像" aria-expanded="false"><span aria-hidden="true">▧</span><small>画像</small></button><button type="button" class="tool-button" data-tool="text" aria-label="文字" title="文字" aria-expanded="false"><span aria-hidden="true">T</span><small>文字</small></button><button type="button" class="tool-button" data-tool="balloon" aria-label="吹き出し" title="吹き出し" aria-expanded="false"><span aria-hidden="true">▢</span><small>吹き出し</small></button></aside><div class="tool-flyout" id="toolFlyout" hidden><section data-tool-panel="image" hidden><h2>画像</h2><input id="imageInput" type="file" accept="image/*">
-    </section><section data-tool-panel="text" hidden><h2>文字追加</h2><label>テキスト<textarea id="textInput" rows="2" style="resize:vertical;">サンプル文字</textarea></label>
+  <aside class="tool-rail" aria-label="追加ツール"><button type="button" class="tool-button" data-tool="image" aria-label="画像" title="画像" aria-expanded="false"><span aria-hidden="true">▧</span><small>画像</small></button><button type="button" class="tool-button" data-tool="text" aria-label="文字" title="文字" aria-expanded="false"><span aria-hidden="true">T</span><small>文字</small></button><button type="button" class="tool-button" data-tool="balloon" aria-label="吹き出し" title="吹き出し" aria-expanded="false"><span aria-hidden="true">▢</span><small>吹き出し</small></button></aside>
+            <div class="tool-flyout" id="toolFlyout" hidden>
+                <section data-tool-panel="image" hidden>
+                    <h2>画像</h2><input id="imageInput" type="file" accept="image/*">
+    </section>
+                <section data-tool-panel="text" hidden>
+                    <h2>文字追加</h2><label>テキスト<textarea id="textInput" rows="2" style="resize:vertical;">サンプル文字</textarea></label>
     <label>フォントサイズ<input id="fontSizeInput" type="number" min="8" max="400" value="64"></label>
     <label>文字色<input id="textColorInput" type="color" value="#ffffff"></label>
     <label>縁取り色<input id="strokeColorInput" type="color" value="#222222"></label>
@@ -48,7 +55,9 @@
     </label>
     <button id="addTextButton">文字を追加</button>
     <p class="hint">文字を追加後、マウス選択で拡大縮小・回転・台形補正ができます。ダブルクリックで直接文字を編集できます。</p>
-    </section><section data-tool-panel="balloon" hidden><h2>吹き出し追加</h2><label>吹き出しの種類
+    </section>
+                <section data-tool-panel="balloon" hidden>
+                    <h2>吹き出し追加</h2><label>吹き出しの種類
       <select id="balloonTypeInput">
         <option value="roundRect">角丸長方形 (標準)</option>
         <option value="ellipse">楕円 / 丸型</option>
@@ -63,7 +72,8 @@
       <label>枠線色<input id="balloonStrokeColorInput" type="color" value="#222222"></label>
     </div>
     <button id="addBalloonButton">吹き出しを追加</button>
-    </section></div>
+    </section>
+            </div>
   <section class="canvasArea">
     <div class="canvasToolbar">
       <span id="statusText">背景画像を読み込んでください</span>
@@ -73,7 +83,12 @@
       <textarea id="inlineTextEditor" class="inline-text-editor" style="display:none;" spellcheck="false"></textarea>
     </div>
   </section>
-  <aside class="panel inspector"><div class="inspector-properties"><h2>プロパティ</h2><div id="noSelectionMessage" class="hint">レイヤーを選択してください。</div><div id="selectionControls" style="display:none;"><div id="balloonLayerControls" style="display:none;">
+  <aside class="panel inspector">
+                <div class="inspector-properties">
+                    <h2>プロパティ</h2>
+                    <div id="noSelectionMessage" class="hint">レイヤーを選択してください。</div>
+                    <div id="selectionControls" style="display:none;">
+                        <div id="balloonLayerControls" style="display:none;">
         <div class="control-group">
           <h3>吹き出しの設定</h3>
           <label>吹き出しの種類
@@ -109,7 +124,8 @@
           </div>
           <p class="hint" style="margin-top:6px;">オレンジ色の丸ピン（●）をドラッグして、しっぽの先端位置を自由な場所へ動かせます。</p>
         </div>
-      </div><div id="textLayerControls"><details class="property-section" open><summary>基本設定</summary><div class="property-body"><label>テキスト（Wクリックで直接編集可）<textarea id="selectedTextInput" rows="2" style="resize:vertical;"></textarea></label>
+      </div>
+                        <div id="textLayerControls"><details class="property-section" open><summary>基本設定</summary><div class="property-body"><label>テキスト（Wクリックで直接編集可）<textarea id="selectedTextInput" rows="2" style="resize:vertical;"></textarea></label>
         <div class="row">
           <label>文字方向
             <select id="selectedWritingModeInput">
@@ -158,7 +174,9 @@
             </label>
           </div>
                     
-        </div></div></details><details class="property-section"><summary>文字装飾</summary><div class="property-body"><div class="control-group">
+        </div>
+                                </div></details><details class="property-section"><summary>文字装飾</summary><div class="property-body">
+                                    <div class="control-group">
         <h3>文字カラー・グラデーション</h3>
         
         <label class="checkbox-label">
@@ -210,7 +228,8 @@
             </div>
           </div>
         </div>
-      </div><div class="control-group">
+      </div>
+                                    <div class="control-group">
         <h3>テクスチャ・パターン</h3>
         <label class="checkbox-label">
           <input id="patternEnable" type="checkbox">
@@ -241,7 +260,9 @@
               <input id="textWobbleAmountInput" type="range"
                      min="0" max="10" step="1" value="5">
             </label>
-          </div></div></details><details class="property-section"><summary>縁取り</summary><div class="property-body"><div class="control-group">
+          </div>
+                                </div></details><details class="property-section"><summary>縁取り</summary><div class="property-body">
+                                    <div class="control-group">
         <h3>縁取り (多重袋文字)</h3>
         <div class="row">
           <label>縁取り色<input id="selectedStrokeColorInput" type="color" value="#222222"></label>
@@ -263,7 +284,9 @@
           <label>第3縁色<input id="selectedStroke3ColorInput" type="color" value="#000000"></label>
           <label>第3縁幅<input id="selectedStroke3WidthInput" type="number" min="0" max="60" value="12"></label>
         </div>
-      </div></div></details><details class="property-section"><summary>影・光彩・立体</summary><div class="property-body"><div class="control-group">
+      </div>
+                                </div></details><details class="property-section"><summary>影・光彩・立体</summary><div class="property-body">
+                                    <div class="control-group">
         <h3>立体文字 (3D押出)</h3>
         <label class="checkbox-label">
           <input id="threeDEnable" type="checkbox">
@@ -287,7 +310,8 @@
             </label>
           </div>
         </div>
-      </div><div class="control-group">
+      </div>
+                                    <div class="control-group">
         <h3>影 (シャドウ)</h3>
         <label class="checkbox-label">
           <input id="shadowEnable" type="checkbox">
@@ -318,7 +342,8 @@
             <input id="shadowBlurInput" type="range" min="0" max="40" step="1" value="6">
           </label>
         </div>
-      </div><div class="control-group">
+      </div>
+                                    <div class="control-group">
         <h3>ネオン・光彩 (Glow)</h3>
         <label class="checkbox-label">
           <input id="glowEnable" type="checkbox">
@@ -330,13 +355,18 @@
             <input id="glowRadiusInput" type="range" min="1" max="40" step="1" value="15">
           </label>
         </div>
-      </div></div></details><details class="property-section"><summary>装飾プリセット</summary><div class="property-body"><div class="control-group">
+      </div>
+                                </div></details><details class="property-section"><summary>装飾プリセット</summary><div class="property-body">
+                                    <div class="control-group">
           <h3>装飾スタイル (ワンクリック)</h3>
           <div id="stylePresetsGallery" class="presets-gallery"></div>
-        </div></div></details></div><details class="property-section"><summary>変形・台形補正</summary><div class="property-body"><div class="row">
+        </div>
+                                </div></details></div><details class="property-section"><summary>変形・台形補正</summary><div class="property-body">
+                                <div class="row">
         <label>X<input id="posXInput" type="number" value="100"></label>
         <label>Y<input id="posYInput" type="number" value="100"></label>
-      </div><div class="control-group">
+      </div>
+                                <div class="control-group">
         <h3>拡大縮小</h3>
         <label>拡大率<span id="scaleDisplay">1.0</span>
           <input id="scaleInput" type="range" min="0.1" max="5" step="0.05" value="1">
@@ -345,7 +375,8 @@
           <label>横比率<input id="scaleXInput" type="number" min="0.1" max="5" step="0.05" value="1"></label>
           <label>縦比率<input id="scaleYInput" type="number" min="0.1" max="5" step="0.05" value="1"></label>
         </div>
-      </div><div class="control-group">
+      </div>
+                                <div class="control-group">
         <h3>傾き補正</h3>
         <label>回転角<span id="rotationDisplay">0°</span>
           <input id="rotationInput" type="range" min="-180" max="180" step="1" value="0">
@@ -356,7 +387,8 @@
         <label>垂直の傾き (Skew Y)<span id="skewYDisplay">0°</span>
           <input id="skewYInput" type="range" min="-60" max="60" step="1" value="0">
         </label>
-      </div><div class="control-group">
+      </div>
+                                <div class="control-group">
         <h3>台形補正 (パース変形)</h3>
         <label class="checkbox-label">
           <input id="perspectiveEnable" type="checkbox">
@@ -377,7 +409,10 @@
         </div>
       </div><label>不透明度<span id="opacityDisplay">100%</span>
           <input id="opacityInput" type="range" min="0" max="100" value="100">
-        </label></div></details></div></div><div class="inspector-layers"><div class="layer-header-row">
+        </label></div></details></div>
+                </div>
+                <div class="inspector-layers">
+                    <div class="layer-header-row">
       <h2>レイヤー</h2>
       <div class="layer-order-actions">
         <button id="layerToTopBtn" type="button" class="mini-btn" title="最前面へ移動">⤉</button>
@@ -387,7 +422,9 @@
       </div>
     </div>
     <ul id="layerList"></ul>
-  <button id="deleteLayerButton" class="danger" disabled>選択レイヤーを削除</button></div></aside></main>
+  <button id="deleteLayerButton" class="danger" disabled>選択レイヤーを削除</button></div>
+            </aside>
+        </main>
 
 
 <input id="projectFileInput" type="file" accept=".imgproj" hidden>
@@ -496,5 +533,6 @@
 
 <script src="{{ url_for('static', filename='image_editor/js/app.js') }}"></script>
 
-<script src="/static/common/navigation.js"></script></body>
+<script src="/static/common/navigation.js"></script>
+    </body>
 </html>

@@ -1,4 +1,5 @@
 """Local browser update coordination; the launcher owns file replacement."""
+import hashlib
 import json
 import os
 import re
@@ -16,9 +17,26 @@ active = 0
 stopping = False
 
 
+def code_fingerprint(root):
+    """Hash application contents, not timestamps or user data."""
+    paths = [root / name for name in ('app.py', 'version.json', 'requirements.txt') if (root / name).is_file()]
+    for directory in ('routes', 'image_editor', 'templates', 'static'):
+        paths.extend(p for p in (root / directory).rglob('*')
+                     if p.is_file() and '__pycache__' not in p.parts
+                     and p.suffix not in ('.pyc', '.pyo'))
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda p: p.relative_to(root).as_posix()):
+        name = path.relative_to(root).as_posix().encode('utf-8')
+        digest.update(len(name).to_bytes(8, 'big'))
+        digest.update(name)
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def install(app, background_busy):
     root = Path(app.root_path)
     data = root / 'usr-data'
+    revision = code_fingerprint(root)
 
     @app.before_request
     def update_gate():
@@ -43,9 +61,9 @@ def install(app, background_busy):
         if response.mimetype == 'text/html' and not response.direct_passthrough and response.status_code == 200:
             html = response.get_data(as_text=True)
             html = re.sub(r'(<head\b[^>]*>)', lambda m: m[0] +
-                f'<meta name="studio-instance" content="{INSTANCE}"><script src="/static/common/update-runtime.js?v={INSTANCE}"></script>', html, count=1, flags=re.I)
+                f'<meta name="studio-instance" content="{INSTANCE}"><meta name="studio-revision" content="{revision}"><script src="/static/common/update-runtime.js?v={revision}"></script>', html, count=1, flags=re.I)
             # Version local CSS and JS URLs without disabling normal caching.
-            html = re.sub(r'((?:src|href)=["\'])(/static/[^"\']+\.(?:js|css))(["\'])', lambda m: m[1] + m[2] + '?v=' + INSTANCE + m[3], html, flags=re.I)
+            html = re.sub(r'((?:src|href)=["\'])(/static/[^"\']+\.(?:js|css))(["\'])', lambda m: m[1] + m[2] + '?v=' + revision + m[3], html, flags=re.I)
             response.set_data(html)
         return response
 
@@ -53,7 +71,7 @@ def install(app, background_busy):
     def runtime():
         if not local():
             return jsonify(error='ローカル専用です。'), 403
-        response = jsonify(instance=INSTANCE, stopping=stopping, result=read(data / 'update-result.json'))
+        response = jsonify(instance=INSTANCE, revision=revision, stopping=stopping, result=read(data / 'update-result.json'))
         response.headers['Cache-Control'] = 'no-store'
         return response
 
