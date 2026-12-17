@@ -1,5 +1,8 @@
 """Local TrainTrain bridge; browser lifetime is independent of the job."""
 import csv
+import re
+import zipfile
+from routes.lora_metadata import enrich, saved_file, additions
 import json
 import os
 from urllib.parse import urlsplit
@@ -364,6 +367,8 @@ def start():
         values.pop('use gradient checkpointing', None)
         if set(values) != set(FIELDS): raise ValueError('設定項目が不正です。')
         name = title_of(values['save lora name'])
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
+            raise ValueError('LoRA保存名は半角英数字・アンダースコア・ハイフンのみ使用できます。')
         dataset = dataset_path(d)
         check = validate_dataset(dataset)
         if check['errors']: raise ValueError('\n'.join(check['errors']))
@@ -397,7 +402,12 @@ def start():
         if len(str(values['image size(height, width)']).split(',')) not in (1,2) or any(int(x)<=0 or int(x)%64 for x in str(values['image size(height, width)']).split(',')): raise ValueError('解像度が不正です。')
         for key,value in {'use gradient checkpointing':True,'mode':'LoRA','lora data directory':str(dataset),'lora trigger word':'','logging save csv':True,'save overwrite':False,'use 2nd pass settings':False,'network train text encoder':False}.items():
             for i in labels[key]: data[i]=value
+        trigger = ''
+        if not d.get('directory'):
+            with zipfile.ZipFile(dataset.parent/(dataset.name+'.loraproj')) as archive:
+                trigger = str(json.loads(archive.read('project.json')).get('trigger') or '').strip()
         logs = extension/'logs'
+        started_wall = time.time()
         with LOCK:
             if active(): return jsonify(error='学習中または状態不明です。'),409
             JOB.clear()
@@ -415,6 +425,22 @@ def start():
                     with LOCK:
                         if JOB['state']=='submitting' and isinstance(e, RuntimeError): state='failed'
                         if str(e).startswith(('TrainTrain実行失敗:', "{'msg': 'queue_full'")): state='failed'
+                if state in ('completed', 'stopped'):
+                    try:
+                        path = saved_file(message, name, extension.parent.parent, started_wall)
+                        if path is not None:
+                            match = re.search(r'_(\d+)steps(?:_\d+)?$', path.stem)
+                            steps = int(match.group(1)) if match else total if state == 'completed' else None
+                            enrich(path, additions(path, values, trigger, steps))
+                            message += '\nメタデータを保存しました。'
+                            try:
+                                requests.post(url+'/sdapi/v1/refresh-loras', timeout=120).raise_for_status()
+                            except requests.RequestException as e:
+                                message += '\nLoRA一覧の更新に失敗しました: '+str(e)
+                        elif state == 'completed' or 'Successfully created' in message:
+                            raise ValueError('出力ファイルを特定できません。')
+                    except Exception as e:
+                        message += '\nメタデータ追加失敗（学習結果は保持）: '+str(e)
                 with LOCK: JOB.update(state=state,message=message,elapsed=int(time.monotonic()-JOB['started']))
             threading.Thread(target=worker,daemon=True).start()
         return jsonify(ok=True)

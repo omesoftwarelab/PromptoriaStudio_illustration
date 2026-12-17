@@ -59,7 +59,8 @@ export function initializeLoras() {
             "trigger_words",
             "activationtext",
             "activation_text",
-            "activation"
+            "activation",
+            "modelspec.trigger_phrase"
         ]);
 
         function search(value) {
