@@ -7,7 +7,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ROOT_FILES = {'.gitignore', 'app.py', 'start.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
+ROOT_FILES = {'.gitignore', 'app.py', 'start.bat', 'start-rikai.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
+REQUIRED_DOCS = {'docs/MUSE_API.md', 'docs/MUSE_MANGA_PROMPT.md'}
 DIRS = {'routes', 'image_editor', 'static', 'templates'}
 
 def build(tag, output, paths):
@@ -19,7 +20,7 @@ def build(tag, output, paths):
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in sorted(paths):
             p = Path(name)
-            if name not in ROOT_FILES and p.parts[0] not in DIRS:
+            if name not in ROOT_FILES and name not in REQUIRED_DOCS and p.parts[0] not in DIRS:
                 continue
             if not re.fullmatch(r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+', name) or any(x in {'.','..','usr-data','runtime','cache','__pycache__','venv','.venv','config.json'} or x.startswith('.env') for x in p.parts) or re.search(r'\.(log|db|sqlite3|pyc)(-|$)',name):
                 raise ValueError(f'Protected or invalid path: {name}')
@@ -29,8 +30,9 @@ def build(tag, output, paths):
             data = source.read_bytes()
             files.append({'path': name, 'sha256': hashlib.sha256(data).hexdigest()})
             z.writestr(name, data)
-        if not ROOT_FILES.issubset({f['path'] for f in files}):
-            raise ValueError('Missing required root files')
+        missing = (ROOT_FILES | REQUIRED_DOCS) - {f['path'] for f in files}
+        if missing:
+            raise ValueError('Missing required files: ' + ', '.join(sorted(missing)))
         z.writestr('version.json', json.dumps({'version': tag[1:]}, indent=2))
         z.writestr('update_manifest.json', json.dumps({'version': tag[1:], 'files': files}, indent=2))
     archive.with_suffix('.zip.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'\n', encoding='ascii')

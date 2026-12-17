@@ -51,6 +51,7 @@ def main():
         scriptdir = stage/'installer'
         scriptdir.mkdir()
         shutil.copy2(ROOT/'installer/PromptoriaStudio.iss', scriptdir)
+        shutil.copy2(ROOT/'installer/uninstall_cleanup.ps1', scriptdir)
         (stage/'static/icons').mkdir(parents=True)
         shutil.copy2(payload/'static/icons/icon.ico', stage/'static/icons/icon.ico')
         lines = []

@@ -5,6 +5,8 @@
 AppId=PromptoriaStudio_illustration
 AppName=Promptoria Studio illustration
 AppVersion={#AppVersion}
+AppVerName=Promptoria Studio illustration
+UninstallDisplayName=Promptoria Studio illustration
 AppPublisher=Ome Software Lab
 DefaultDirName={localappdata}\Programs\PromptoriaStudio_illustration
 DefaultGroupName=Promptoria Studio illustration
@@ -27,12 +29,15 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "desktopicon"; Description: "デスクトップにショートカットを作成する"; Flags: unchecked
 [Files]
 #include "payload.iss"
+Source: "uninstall_cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Promptoria Studio illustration"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"
 Name: "{group}\アンインストール"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\Promptoria Studio illustration"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"; Tasks: desktopicon
 [Run]
 Filename: "{app}\start.bat"; WorkingDir: "{app}"; Description: "Promptoria Studio illustration を起動する"; Flags: postinstall shellexec nowait skipifsilent unchecked
+[UninstallRun]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\uninstall_cleanup.ps1"" -Root ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "CleanupUpdatedFiles"
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
 Type: filesandordirs; Name: "{app}\runtime"
