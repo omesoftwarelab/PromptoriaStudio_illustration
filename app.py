@@ -347,6 +347,110 @@ def tag_dictionary_status():
     })
 
 
+def load_validated_tag_dictionary(path: Path) -> list[dict]:
+    def reject_constant(value):
+        raise ValueError(f"JSONに不正な数値があります：{value}")
+
+    with path.open("r", encoding="utf-8") as f:
+        tags = json.load(f, parse_constant=reject_constant)
+
+    if not isinstance(tags, list) or not tags:
+        raise ValueError("タグデータは1件以上の配列である必要があります。")
+
+    names = set()
+    for index, tag in enumerate(tags, start=1):
+        def invalid(field, reason):
+            raise ValueError(f"タグデータの{index}件目（{field}）：{reason}")
+
+        if not isinstance(tag, dict):
+            invalid("データ", "オブジェクトではありません。")
+        name = tag.get("t")
+        if not isinstance(name, str) or not name.strip():
+            invalid("t", "タグ名がありません。")
+        if name in names:
+            invalid("t", f"タグ名が重複しています：{name}")
+        names.add(name)
+
+        # 日本語訳・別名は既存の検索処理で省略可能。
+        japanese = tag.get("ja")
+        if japanese is not None and not isinstance(japanese, str):
+            invalid("ja", "日本語訳は文字列である必要があります。")
+        aliases = tag.get("a")
+        if aliases is not None and (
+            not isinstance(aliases, list)
+            or not all(isinstance(alias, str) for alias in aliases)
+        ):
+            invalid("a", "別名は文字列の配列である必要があります。")
+
+        # 既存画面は未指定のカテゴリー・件数を Unknown・0 と表示する。
+        # 数値文字列も既存画面が扱えるため許可する。
+        for field in ("c", "cnt"):
+            value = tag.get(field)
+            if value is None:
+                continue
+            if type(value) is int and value >= 0:
+                continue
+            if isinstance(value, str) and re.fullmatch(r"[0-9]+", value):
+                continue
+            invalid(field, "0以上の整数である必要があります。")
+
+        # 構築後は ensure_ascii=False で全項目を UTF-8 保存する。
+        # 未使用の追加項目も含め、保存不能な文字や非有限数を拒否する。
+        try:
+            json.dumps(tag, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, UnicodeError):
+            invalid("データ", "UTF-8で保存できない文字または不正な数値があります。")
+
+    return tags
+
+
+@app.post("/api/tag-dictionary/source")
+def upload_tag_dictionary_source():
+    import tempfile
+    from routes.prompt_list_routes import local
+
+    if not local() or request.headers.get("Origin") != request.host_url.rstrip("/"):
+        return jsonify({"error": "ローカル管理画面から操作してください。"}), 403
+
+    if not TAG_BUILD_LOCK.acquire(blocking=False):
+        return jsonify({"error": "タグ辞書の構築または読み込み中です。"}), 409
+
+    temp_path = None
+    try:
+        files = request.files.getlist("file")
+        if len(files) != 1 or files[0].filename != "tags.json":
+            return jsonify({"error": "tags.jsonを1つ選択してください。"}), 400
+
+        if TAG_DICTIONARY_PATH.exists() and request.form.get("overwrite") != "true":
+            return jsonify({
+                "error": "元データがすでに存在します。",
+                "overwrite_required": True
+            }), 409
+
+        TAG_DICTIONARY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=TAG_DICTIONARY_PATH.parent, suffix=".tmp", delete=False
+        ) as temp:
+            temp_path = Path(temp.name)
+            files[0].save(temp)
+
+        tags = load_validated_tag_dictionary(temp_path)
+        temp_path.replace(TAG_DICTIONARY_PATH)
+        return jsonify({"success": True, "count": len(tags)})
+    except (json.JSONDecodeError, UnicodeError, RecursionError):
+        return jsonify({"error": "tags.jsonを読み込めません。JSONの形式を確認してください。"}), 400
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError:
+        return jsonify({"error": "tags.jsonを保存できませんでした。"}), 500
+    finally:
+        try:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+        finally:
+            TAG_BUILD_LOCK.release()
+
+
 def update_tag_build_status(**kwargs):
     with TAG_BUILD_STATUS_LOCK:
         TAG_BUILD_STATUS.update(kwargs)
@@ -363,20 +467,13 @@ def build_tag_dictionary_worker():
             error=""
         )
 
-        with TAG_DICTIONARY_PATH.open("r", encoding="utf-8") as f:
-            tags = json.load(f)
+        tags = load_validated_tag_dictionary(TAG_DICTIONARY_PATH)
 
         with NSFW_KEYWORDS_PATH.open("r", encoding="utf-8") as f:
             keywords = json.load(f)
 
-        if not isinstance(tags, list):
-            raise ValueError("tags.jsonの形式が正しくありません。")
-
         if not isinstance(keywords, list):
             raise ValueError("nsfw_keywords.jsonの形式が正しくありません。")
-
-        if not all(isinstance(tag, dict) for tag in tags):
-            raise ValueError("タグデータに不正な項目があります。")
 
         if not all(isinstance(keyword, str) for keyword in keywords):
             raise ValueError("NSFWキーワードに不正な項目があります。")
@@ -455,7 +552,7 @@ def build_tag_dictionary_worker():
 def build_tag_dictionary():
     if not TAG_DICTIONARY_PATH.is_file():
         return jsonify({
-            "error": "usr-data/tags/にtags.jsonを入れてください。"
+            "error": "tags.jsonを読み込んでください。"
         }), 404
 
     data = request.get_json(silent=True) or {}

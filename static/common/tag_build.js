@@ -14,7 +14,84 @@ document.addEventListener("DOMContentLoaded",()=>{
     const tagBuildProgressBar = document.getElementById("tagBuildProgressBar");
     const tagBuildProgressStage = document.getElementById("tagBuildProgressStage");
 
+    const tagSourceDrop = document.getElementById("tagSourceDrop");
+    const tagSourceInput = document.getElementById("tagSourceInput");
+    let uploading = false;
+    let building = false;
     let progressTimer = null;
+
+    function syncControls() {
+        tagSourceDrop.disabled = uploading || building;
+        tagSourceInput.disabled = uploading || building;
+        buildTagDictionaryButton.disabled = uploading || building || !sourceAvailable;
+    }
+
+    async function uploadSource(files) {
+        if (uploading || building) return;
+        if (files.length !== 1 || files[0].name !== "tags.json") {
+            tagSourceInput.value = "";
+            setBuildMessage("tags.jsonを1つ選択してください。", "error");
+            return;
+        }
+        const file = files[0];
+        const confirmOverwrite = () => confirm("既存のtags.jsonを上書きします。\nよろしいですか？");
+        let overwrite = false;
+        if (sourceAvailable) {
+            if (!confirmOverwrite()) {
+                tagSourceInput.value = "";
+                return;
+            }
+            overwrite = true;
+        }
+        uploading = true;
+        syncControls();
+        setBuildMessage("tags.jsonを読み込んでいます。");
+        try {
+            async function send(allowOverwrite) {
+                const body = new FormData();
+                body.append("file", file);
+                body.append("overwrite", String(allowOverwrite));
+                const response = await fetch("/api/tag-dictionary/source", {method: "POST", body});
+                return {response, data: await response.json()};
+            }
+            let {response, data} = await send(overwrite);
+            if (response.status === 409 && data.overwrite_required && !overwrite) {
+                if (!confirmOverwrite()) {
+                    await refreshTagDictionaryStatus();
+                    return;
+                }
+                ({response, data} = await send(true));
+            }
+            if (!response.ok) throw new Error(data.error || "読み込みに失敗しました。");
+            tagBuildProgress.hidden = true;
+            await refreshTagDictionaryStatus();
+            const count = Number(data.count).toLocaleString();
+            setBuildMessage(processedAvailable
+                ? `読み込み完了（${count}件）。データを再構築してください。`
+                : `読み込み完了（${count}件）。データを構築してください。`, "success");
+        } catch (error) {
+            setBuildMessage(error.message, "error");
+        } finally {
+            uploading = false;
+            tagSourceInput.value = "";
+            syncControls();
+        }
+    }
+
+    tagSourceDrop.addEventListener("click", () => tagSourceInput.click());
+    tagSourceInput.addEventListener("change", () => uploadSource(tagSourceInput.files));
+    tagBuildModal.addEventListener("dragover", event => {
+        event.preventDefault();
+        if (!uploading && !building) tagSourceDrop.classList.add("dragover");
+    });
+    tagBuildModal.addEventListener("dragleave", event => {
+        if (!tagBuildModal.contains(event.relatedTarget)) tagSourceDrop.classList.remove("dragover");
+    });
+    tagBuildModal.addEventListener("drop", event => {
+        event.preventDefault();
+        tagSourceDrop.classList.remove("dragover");
+        uploadSource(event.dataTransfer.files);
+    });
 
 
     let sourceAvailable=false, processedAvailable=false;
@@ -45,14 +122,14 @@ document.addEventListener("DOMContentLoaded",()=>{
             processedAvailable = data.processed_available;
 
             tagSourceStatus.textContent = sourceAvailable
-                ? "配置済み"
-                : "未配置";
+                ? "読み込み済み"
+                : "未読み込み";
 
             tagProcessedStatus.textContent = processedAvailable
                 ? "構築済み"
                 : "未構築";
 
-            buildTagDictionaryButton.disabled = !sourceAvailable;
+            syncControls();
 
             buildTagDictionaryButton.textContent = processedAvailable
                 ? "データを再構築"
@@ -60,7 +137,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 
             if (!sourceAvailable) {
                 setBuildMessage(
-                    "usr-data/tags/にtags.jsonを入れてください。",
+                    "tags.jsonを読み込んでください。",
                     "error"
                 );
             } else if (processedAvailable) {
@@ -84,7 +161,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 
 
         await refreshTagDictionaryStatus();
-        try { const r=await fetch("/api/tag-dictionary/progress",{cache:"no-store"}); if(r.ok && (await r.json()).running) { buildTagDictionaryButton.disabled=true; startProgressPolling(); } } catch (_) {}
+        try { const r=await fetch("/api/tag-dictionary/progress",{cache:"no-store"}); if(r.ok && (await r.json()).running) { building=true; syncControls(); startProgressPolling(); } } catch (_) {}
     }
 
     function hideTagBuildModal() {
@@ -92,7 +169,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     }
 
     // Resume monitoring if the start page was reopened during a build.
-    fetch("/api/tag-dictionary/progress",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(d.running){buildTagDictionaryButton.disabled=true;startProgressPolling();}}).catch(()=>{});
+    fetch("/api/tag-dictionary/progress",{cache:"no-store"}).then(r=>r.json()).then(d=>{if(d.running){building=true;syncControls();startProgressPolling();}}).catch(()=>{});
     openTagBuildModal?.addEventListener("click", showTagBuildModal);
     closeTagBuildModal?.addEventListener("click", hideTagBuildModal);
 
@@ -148,13 +225,14 @@ document.addEventListener("DOMContentLoaded",()=>{
             updateProgressDisplay(data);
 
             if (data.running) {
-                buildTagDictionaryButton.disabled = true;
+                building = true;
+                syncControls();
                 return;
             }
 
             stopProgressPolling();
-
-            buildTagDictionaryButton.disabled = !sourceAvailable;
+            building = false;
+            syncControls();
 
             if (data.completed) {
 
@@ -175,7 +253,8 @@ document.addEventListener("DOMContentLoaded",()=>{
         } catch (error) {
             console.error(error);
             stopProgressPolling();
-            buildTagDictionaryButton.disabled = !sourceAvailable;
+            building = false;
+            syncControls();
             setBuildMessage(error.message, "error");
         } finally {checkingProgress=false;}
     }
@@ -195,7 +274,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     // ------------------------------------------
 
     buildTagDictionaryButton?.addEventListener("click", async () => {
-        if (!sourceAvailable) {
+        if (!sourceAvailable || uploading || building) {
             return;
         }
 
@@ -208,7 +287,8 @@ document.addEventListener("DOMContentLoaded",()=>{
             return;
         }
 
-        buildTagDictionaryButton.disabled = true;
+        building = true;
+        syncControls();
 
         tagBuildProgress.hidden = false;
         updateProgressDisplay({
@@ -243,7 +323,8 @@ document.addEventListener("DOMContentLoaded",()=>{
 
         } catch (error) {
             console.error(error);
-            buildTagDictionaryButton.disabled = !sourceAvailable;
+            building = false;
+            syncControls();
             setBuildMessage(error.message, "error");
         }
     });

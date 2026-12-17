@@ -15,12 +15,16 @@
             >×</button>
         </div>
 
-        <p class="hint">
-            usr-data/tags/tags.jsonから、本アプリ用のデータを生成します。
-            元ファイルは変更されません。
-        </p>
-
-        <ol class="tag-build-guide"><li>利用規約・ライセンスを確認し、対応するタグデータ（tags.json）を入手してください。タグデータは同梱されていません。</li><li>アプリの usr-data/tags/ フォルダに tags.json を配置してください。</li><li>「データを構築」を押してください。</li></ol>
+        <ol class="tag-build-guide">
+            <li>利用規約・ライセンスを確認し、タグデータ（tags.json）をダウンロードしてください。タグデータは同梱されていません。</li>
+            <li>ダウンロードしたファイルを下の枠にドラッグ＆ドロップしてください。</li>
+            <li>「データを構築」を押してください。</li>
+        </ol>
+        <button type="button" id="tagSourceDrop" class="tag-source-drop">
+            tags.jsonをここにドラッグ＆ドロップ<br>
+            またはクリックしてファイルを選択
+        </button>
+        <input type="file" id="tagSourceInput" accept=".json" hidden>
         <div class="tag-build-file">
             <span>元データ</span>
             <strong id="tagSourceStatus">確認中...</strong>
