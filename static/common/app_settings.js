@@ -1,6 +1,6 @@
 (() => {
   const get = id => document.getElementById(id);
-  const dialog = get('appSettingsDialog'), form = get('appSettingsForm');
+  const dialog = get('guide'), form = get('appSettingsForm');
   const save = get('saveAppSettings'), message = get('appSettingsMessage');
   let busy = false;
   async function api(options) {
@@ -9,8 +9,8 @@
     if (!response.ok) throw new Error(data.error || '設定の取得・保存に失敗しました。');
     return data;
   }
-  get('openAppSettings').addEventListener('click', async () => {
-    dialog.showModal(); save.disabled = true; busy = true; message.textContent = '';
+  dialog.addEventListener('network-settings-open', async e => {
+    if (e.detail !== 'tailscale') return; save.disabled = true; busy = true; message.textContent = '';
     try {
       const data = await api();
       get('settingTailscale').checked = data.tailscale;
@@ -20,9 +20,8 @@
     } catch (e) { message.textContent = e.message; }
     finally { busy = false; }
   });
-  get('closeAppSettings').onclick = () => { if (!busy) dialog.close(); };
+  get('closeGuide').addEventListener('click', e => { if (busy) e.stopImmediatePropagation(); }, true);
   dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
-  dialog.addEventListener('click', e => { if (e.target === dialog && !busy) { const r = dialog.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close(); } });
   form.addEventListener('submit', async e => {
     e.preventDefault(); if (busy || save.disabled) return;
     busy = true; save.disabled = true;
@@ -57,7 +56,12 @@
     try { await fn(); } catch(e) { message.textContent='失敗：'+e.message; }
     finally {busy=false; fields.disabled=!saved;}
   }
-  $('openAppSettings').addEventListener('click',()=>run(async()=>{saved=null; $('externalState').textContent='取得中'; $('externalToken').value=''; render(await api()); message.textContent='';}));
+  $('guide').addEventListener('network-settings-open', e => {
+    if (e.detail !== 'muse') return;
+    run(async()=>{saved=null; $('externalState').textContent='取得中'; $('externalToken').value=''; render(await api()); message.textContent='';});
+  });
+  $('closeGuide').addEventListener('click', e => { if (busy) e.stopImmediatePropagation(); }, true);
+  $('guide').addEventListener('cancel', e => { if (busy) e.preventDefault(); });
   $('externalSave').onclick=()=>run(async()=>{render(await api(path,'PUT',{enabled:$('externalEnabled').checked,permissions:[...$('externalPermissions').querySelectorAll('input:checked')].map(i=>i.value)}));message.textContent='API設定を保存しました。すぐに反映されます。';});
   $('externalRotate').onclick=()=>{if(confirm('トークンを再発行しますか？ 古いトークンは無効になります。'))run(async()=>{render(await api(path,'PUT',{enabled:saved.enabled,permissions:saved.permissions,rotate:true}));message.textContent='トークンを再発行しました。';});};
   $('externalStop').onclick=()=>{if(confirm('APIを無効にし、外部からの生成を中断しますか？'))run(async()=>{render(await api(path,'PUT',{enabled:false,permissions:saved.permissions}));message.textContent='APIを無効にしました。実行中の外部生成には中断を要求しました。';});};

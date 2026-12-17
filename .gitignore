@@ -8,6 +8,7 @@ venv/
 .env
 .env.*
 /config.json
+/dist/
 
 # ユーザーデータ
 /usr-data/
