@@ -16,6 +16,16 @@ LOCK = threading.RLock()
 active = 0
 stopping = False
 
+# Only explicitly verified read-only requests bypass the busy counter.
+PASSIVE_PATHS = frozenset({
+    '/api/status',
+    '/api/forge/status',
+    '/api/tag-dictionary/status',
+    '/api/tag-dictionary/progress',
+    '/lora-training/api/status',
+    '/lora-training/api/system',
+})
+
 
 def code_fingerprint(root):
     """Hash application contents, not timestamps or user data."""
@@ -46,6 +56,15 @@ def install(app, background_busy):
         with LOCK:
             if stopping:
                 return jsonify(error='アップデート準備中です。'), 503
+            if request.method in ('GET', 'HEAD'):
+                if request.path in PASSIVE_PATHS or request.endpoint == 'static':
+                    return None
+                # The first network check can create the Muse control file.
+                if (request.path == '/api/start/network'
+                        and (data / 'prompt-list' / 'control.json').is_file()):
+                    return None
+                if request.endpoint == 'viewer.original':
+                    return None
             active += 1
             g.update_counted = True
 
