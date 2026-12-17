@@ -48,7 +48,7 @@
   }
   function render(c) {
     saved=c; $('externalEnabled').checked=c.enabled; $('externalToken').value=c.token; $('externalToken').type='password'; $('externalShow').textContent='表示';
-    $('externalUrl').value=c.url||'未起動'; $('externalState').textContent=`保存済み状態：${c.enabled?'有効':'無効'} / サーバー：${c.url?'起動済み':'未起動'}`;
+    $('externalUrl').value=c.url||'未起動';
     for(const i of $('externalPermissions').querySelectorAll('input')) i.checked=c.permissions.includes(i.value);
   }
   async function run(fn) {
@@ -58,7 +58,7 @@
   }
   $('guide').addEventListener('network-settings-open', e => {
     if (e.detail !== 'muse') return;
-    run(async()=>{saved=null; $('externalState').textContent='取得中'; $('externalToken').value=''; render(await api()); message.textContent='';});
+    run(async()=>{saved=null; $('externalToken').value=''; render(await api()); message.textContent='';});
   });
   $('closeGuide').addEventListener('click', e => { if (busy) e.stopImmediatePropagation(); }, true);
   $('guide').addEventListener('cancel', e => { if (busy) e.preventDefault(); });
