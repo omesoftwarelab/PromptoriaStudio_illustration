@@ -67,3 +67,155 @@ def network():
 def update_status():
     from routes.update_status import check
     return jsonify(check(current_app.root_path, force=request.method == 'POST'))
+
+
+# RikAI launcher (local administration only, via the existing blueprint guard).
+import os
+import shutil
+import socket
+import subprocess
+import threading
+from pathlib import Path
+from routes.native_dialog import choose_path
+
+_RIKAI_LOCK = threading.Lock()
+_RIKAI_PROCESS = None
+
+
+def _detect_rikai_exe():
+    exe = shutil.which('llama-server.exe')
+    if exe:
+        return exe
+    if os.name != 'nt':
+        return ''
+
+    # 起動後に更新された Windows の PATH も検索する。
+    import winreg
+    for hive, key in (
+        (winreg.HKEY_CURRENT_USER, r'Environment'),
+        (winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'),
+    ):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                value, _ = winreg.QueryValueEx(handle, 'Path')
+            exe = shutil.which('llama-server.exe', path=os.path.expandvars(value))
+            if exe:
+                return exe
+        except OSError:
+            continue
+
+    # WinGet の標準インストール先とコマンドリンクを検索する。
+    local_appdata = os.environ.get('LOCALAPPDATA')
+    if local_appdata:
+        winget = Path(local_appdata) / 'Microsoft' / 'WinGet'
+        link = winget / 'Links' / 'llama-server.exe'
+        if link.is_file():
+            return str(link.resolve())
+        packages = winget / 'Packages'
+        try:
+            for folder in sorted(packages.glob('ggml.llamacpp_*')):
+                exe = folder / 'llama-server.exe'
+                if exe.is_file():
+                    return str(exe)
+                for exe in sorted(folder.glob('*/llama-server.exe')):
+                    if exe.is_file():
+                        return str(exe)
+        except OSError:
+            pass
+    return ''
+
+
+def _save_rikai_path(value):
+    cfg = current_app.config['APP_CONFIG']
+    with current_app.config['CONFIG_LOCK']:
+        old = cfg.get('rikai_server_exe', '')
+        if old == value:
+            return
+        cfg['rikai_server_exe'] = value
+        try:
+            current_app.config['SAVE_APP_CONFIG']()
+        except Exception:
+            cfg['rikai_server_exe'] = old
+            raise
+
+
+def _rikai_exe():
+    # 保存済みの実体が有効なら検索しない。
+    with current_app.config['CONFIG_LOCK']:
+        configured = current_app.config['APP_CONFIG'].get('rikai_server_exe', '')
+        if configured and Path(configured).is_file():
+            return configured
+        detected = _detect_rikai_exe()
+        if detected and Path(detected).is_file():
+            _save_rikai_path(detected)
+            return detected
+        return ''
+
+
+def _rikai_port_busy():
+    with socket.socket() as sock:
+        sock.settimeout(0.3)
+        return sock.connect_ex(('127.0.0.1', 8080)) == 0
+
+
+@start_bp.route('/api/start/rikai-launcher', methods=['GET', 'POST'])
+def rikai_launcher():
+    cfg = current_app.config['APP_CONFIG']
+    if request.method == 'POST':
+        value = (request.get_json(silent=True) or {}).get('path', '')
+        if not isinstance(value, str):
+            return jsonify(error='パスが不正です。'), 400
+        value = value.strip()
+        if value:
+            path = Path(value)
+            if not path.is_absolute() or path.name.lower() != 'llama-server.exe' or not path.is_file():
+                return jsonify(error='llama-server.exeを指定してください。'), 400
+        _save_rikai_path(value)
+    exe = _rikai_exe()
+    return jsonify(path=exe, available=bool(exe))
+
+
+@start_bp.get('/api/start/rikai-launcher/status')
+def rikai_launcher_status():
+    # 定期確認では実行ファイルの探索も設定の書き込みも行わない。
+    cfg = current_app.config['APP_CONFIG']
+    with _RIKAI_LOCK:
+        running = _RIKAI_PROCESS is not None and _RIKAI_PROCESS.poll() is None
+    return jsonify(launching=running, occupied=_rikai_port_busy(), local_url=cfg['llama_server_url'].rstrip('/') in ('http://127.0.0.1:8080', 'http://localhost:8080'))
+
+
+@start_bp.post('/api/start/rikai-launcher/browse')
+def rikai_browse():
+    try:
+        return jsonify(path=choose_path((request.get_json(silent=True) or {}).get('path') or _rikai_exe(), file=True, title='llama-server.exeを選択', file_filter='llama-server.exe|llama-server.exe'))
+    except Exception as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@start_bp.post('/api/start/rikai-launch')
+def rikai_launch():
+    global _RIKAI_PROCESS
+    with _RIKAI_LOCK:
+        if os.name != 'nt':
+            return jsonify(error='Windows環境専用です。'), 400
+        if current_app.config['APP_CONFIG']['llama_server_url'].rstrip('/') not in ('http://127.0.0.1:8080', 'http://localhost:8080'):
+            return jsonify(error='接続先URLを http://127.0.0.1:8080 に設定してください。'), 400
+        if (_RIKAI_PROCESS is not None and _RIKAI_PROCESS.poll() is None) or _rikai_port_busy():
+            return jsonify(error='起動済み、起動中、またはポート8080が使用中です。'), 409
+        exe = _rikai_exe()
+        env = os.environ.copy()
+        env['PROMPTORIA_LLAMA_SERVER'] = exe or 'llama-server.exe'
+        try:
+            _RIKAI_PROCESS = subprocess.Popen([os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/v:off', '/c', 'start-rikai.bat'], cwd=current_app.root_path, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        except OSError as exc:
+            current_app.logger.exception('RikAI launch failed')
+            return jsonify(error='RikAIを起動できませんでした。'), 400
+        return jsonify(ok=True)
+
+
+@start_bp.get('/api/start/forge-launcher/status')
+def forge_launcher_status():
+    from routes import lora_training
+    with lora_training.LAUNCH_LOCK:
+        process = lora_training.LAUNCH_PROCESS
+        return jsonify(launching=process is not None and process.poll() is None)

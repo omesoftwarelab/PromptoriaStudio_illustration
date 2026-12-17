@@ -22,12 +22,12 @@
                     <h2>初期設定・接続状況</h2><button id="refresh">接続を確認する</button></div>
                 <p>初めて利用する場合は、必要なサービスの「使い方・設定」を開いてください。すべての接続設定を行う必要はありません。</p>
 <div class="services">
-{% for key,name,description in [('tailscale','Tailscale','Museとの外部API連携'),('rikai','Rikai','プロンプトの翻訳'),('forge','Forge Neo','イラスト生成・再生成'),('muse','Muse','AIによる制作支援'),('tags','タグ辞書','タグの検索・日本語訳')] %}
+{% for key,name,description in [('tailscale','Tailscale','Museとの外部API連携'),('rikai','RikAI','プロンプトの翻訳'),('forge','Forge Neo','イラスト生成・再生成'),('muse','Muse','外部AIによる制作支援'),('tags','タグ辞書','タグの検索・日本語訳')] %}
 <article class="service">
                         <div class="section-heading">
                             <h3>{{name}}</h3><span class="state" id="{{key}}State">確認中</span></div>
                         <p>{{description}}</p>
-                        <p class="detail" id="{{key}}Detail"></p>{% if key == "tags" %}<button id="openTagBuildModal">使い方・データ構築</button>{% else %}<button data-guide="{{key}}">使い方・設定</button>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div>
+                        <p class="detail" id="{{key}}Detail"></p>{% if key == "tags" %}<button id="openTagBuildModal">使い方・データ構築</button>{% else %}<button data-guide="{{key}}">使い方・設定</button>{% endif %}{% if key == "rikai" %}<div><button id="rikaiLaunch" disabled>RikAIを起動</button></div><p id="rikaiLaunchStatus" role="status"></p>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div>
                         <p id="forgeLaunchStatus" role="status"></p>{% endif %}</article>
 {% endfor %}</div>
                 <p id="checkedAt" role="status"></p>
@@ -61,6 +61,12 @@
     <div class="external-actions"><button type="button" id="forgeBatBrowse">参照</button><button type="button" id="forgeBatSave">保存</button></div>
     <p id="forgeBatMessage" role="status" aria-live="polite"></p>
   </section>
+<section class="external-settings" id="rikaiLauncherSettings" hidden>
+    <h2>RikAI起動設定</h2>
+    <label>llama-server.exe<input id="rikaiExePath" type="text" style="display:block;width:100%;box-sizing:border-box;margin:6px 0" placeholder="PATHから自動検出"></label>
+    <div class="external-actions"><button type="button" id="rikaiExeBrowse">参照</button><button type="button" id="rikaiExeSave">保存</button></div>
+    <p id="rikaiExeMessage" role="status" aria-live="polite"></p>
+  </section>
 <p id="guideStatus" role="status"></p>
         </dialog>
 {% include "common/tag_build.html" %}
@@ -68,6 +74,7 @@
 <script src="/static/common/app_settings.js"></script>
         <script src="/static/start/app.js"></script>
         <script src="/static/start/forge-launch.js"></script>
+        <script src="/static/start/rikai-launch.js"></script>
         <script src="/static/common/navigation.js"></script>
     </body>
 </html>

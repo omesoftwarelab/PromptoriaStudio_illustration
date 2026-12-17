@@ -19,6 +19,9 @@ stopping = False
 # Only explicitly verified read-only requests bypass the busy counter.
 PASSIVE_PATHS = frozenset({
     '/api/status',
+    '/api/start/rikai-launcher/status',
+    '/api/start/forge-launcher/status',
+    '/api/start/settings',
     '/api/forge/status',
     '/api/tag-dictionary/status',
     '/api/tag-dictionary/progress',

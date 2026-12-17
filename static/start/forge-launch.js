@@ -3,7 +3,14 @@
   const $ = id => document.getElementById(id);
   const launch = $('forgeLaunch'), status = $('forgeLaunchStatus');
   const path = $('forgeBatPath'), browse = $('forgeBatBrowse'), save = $('forgeBatSave'), message = $('forgeBatMessage');
-  let pending = false, settingsBusy = false;
+  let pending = false, settingsBusy = false, statusBusy = false;
+  let savedPath = null;
+  let loadError = false;
+  function showSettings() {
+    path.value = savedPath ?? '';
+    path.disabled = browse.disabled = save.disabled = savedPath === null && !loadError;
+    message.textContent = loadError ? '起動設定を取得できませんでした。' : '';
+  }
   async function api(endpoint, body) {
     const r = await fetch('/lora-training/api/' + endpoint, body === undefined ? {cache:'no-store'} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d = await r.json();
@@ -11,10 +18,17 @@
     return d;
   }
   async function update() {
+    if (statusBusy) return;
+    statusBusy = true;
     try {
-      const l = await api('launcher'), d = await api('system');
-      launch.disabled = !l.path || pending || d.online || l.launching;
+      const [l, r] = await Promise.all([fetch('/api/start/forge-launcher/status', {cache:'no-store'}), fetch('/api/forge/status', {cache:'no-store'})]);
+      // Forge Neoの未起動時は状態APIが503を返す。正常な未接続状態として扱う。
+      if (!l.ok || (!r.ok && r.status !== 503)) throw Error('状態確認に失敗しました。');
+      const [launcher, d] = await Promise.all([l.json(), r.json()]);
+      if (r.status === 503 && d.online !== false) throw Error('状態確認に失敗しました。');
+      launch.disabled = !savedPath || pending || d.online || launcher.launching;
     } catch (e) { launch.disabled = true; }
+    finally { statusBusy = false; }
   }
   async function settingsAction(fn) {
     if (settingsBusy) return;
@@ -27,9 +41,7 @@
   for (const button of document.querySelectorAll('[data-guide]')) {
     button.addEventListener('click', () => {
       section.hidden = button.dataset.guide !== 'forge';
-      if (!section.hidden) settingsAction(async () => {
-        path.value = (await api('launcher')).path;
-      });
+      if (!section.hidden && !settingsBusy) showSettings();
     });
   }
   browse.onclick = () => settingsAction(async () => {
@@ -39,7 +51,9 @@
     message.textContent = '';
   });
   save.onclick = () => settingsAction(async () => {
-    path.value = (await api('launcher', {path:path.value.trim()})).path;
+    savedPath = (await api('launcher', {path:path.value.trim()})).path;
+    loadError = false;
+    path.value = savedPath;
     message.textContent = '起動BATを保存しました。';
     await update();
   });
@@ -49,5 +63,14 @@
     catch (e) { status.textContent = e.message; }
     finally { pending = false; await update(); }
   };
-  update(); setInterval(update, 5000);
+  // 起動BATの設定取得は初期化時だけ。
+  api('launcher').then(d => {
+    savedPath = d.path;
+    if (!section.hidden && !settingsBusy) showSettings();
+  }).catch(e => {
+    loadError = true;
+    console.error(e);
+    if (!section.hidden && !settingsBusy) showSettings();
+  }).finally(update);
+  setInterval(update, 5000);
 })();
