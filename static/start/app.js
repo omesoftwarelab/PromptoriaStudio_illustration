@@ -2,8 +2,8 @@
 const $ = id => document.getElementById(id);
 const guides = {
     tailscale: { title: 'Tailscale', html: `<p>Tailscaleは離れた端末をプライベートネットワークで接続するソフトウェアです。このアプリではMuse専用APIの外部接続に使用します。通常の制作画面はローカル専用です。</p><ol><li><a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">公式サイト</a>からWindows版をインストールします。</li><li>Tailscaleを起動してログインします。Muse側も同じネットワークに参加できる必要があります。</li><li>スタート画面でIPアドレスが取得できることを確認します。</li><li>下の設定欄でTailscale接続を有効にして保存し、Promptoria Studio illustrationを再起動します。</li></ol><p>ローカルで制作するだけなら設定は不要です。</p>` },
-    rikai: { title: 'RikAI', html: `<p>プロンプトの日本語・英語翻訳には、RikAIモデルをロードしたllama.cppのLLMサーバーを利用できます。</p><ol><li>PowerShellで <code>winget install llama.cpp</code> を実行します。インストール後、Promptoria Studioを再起動してください。</li><li>通常は実行ファイルのパス設定は不要です。手動インストールなどでPATHが通っていない場合のみ、下の起動設定で llama-server.exe を登録します。</li><li>スタート画面の「RikAIを起動」を押します。初回はモデルが自動ダウンロードされます。RikAIを使用しない場合は、互換性のあるllama.cppサーバーでも利用できます。</li><li>サーバーの接続先URLを入力します。初期値は http://127.0.0.1:8080 です。</li><li>保存して接続確認を行います。</li></ol><p>翻訳を使用しない場合は設定不要です。</p>` },
-    forge: { title: 'Forge Neo', html: `<p>イラスト生成や再生成に使用します。Forge Neo本体とモデルは同梱されていません。</p><ol><li>Forge Neoと使用する画像生成モデルを用意します。</li><li>起動オプションに <code>--api</code> を指定して起動します。</li><li>接続先URLを入力します。初期値は http://127.0.0.1:7860 です。</li><li>保存して接続確認を行います。</li></ol>` },
+    rikai: { title: 'RikAI', html: `<p>プロンプトの日本語・英語翻訳に使用します。</p><p>本アプリから起動する場合は、PowerShellで <code>winget install llama.cpp</code> を実行し、Promptoria Studioを再起動してください。通常は実行ファイルのパスが自動検出されます。設定を保存し、スタート画面からRikAIを起動してください。初回はモデルが自動ダウンロードされます。</p><p>外部LLMサーバーを利用する場合は、接続先URLを設定してください。翻訳を使用しない場合は設定不要です。</p>` },
+    forge: { title: 'Forge Neo', html: `<p>イラスト生成や再生成に使用します。Forge Neo本体とモデルは同梱されていません。</p><ol><li>Forge Neoと使用する画像生成モデルを用意します。</li><li>下の起動設定で <code>webui-user.bat</code> を登録します。</li><li>接続先URLを入力します。初期値は http://127.0.0.1:7860 です。</li><li>保存し、スタート画面からForge Neoを起動して接続確認を行います。</li></ol><p>本アプリから起動する場合は、APIが自動的に有効になります。</p><p>本アプリ外からForge Neoを起動する場合は、起動オプションに <code>--api</code> を指定してください。</p>` },
     muse: { title: 'Muse', html: `<p>MuseからPromptoria Studio illustrationの制作機能を操作するためのAPIです。</p><ol><li>外部から接続する場合は先にTailscaleを設定します。</li><li>下の設定欄で外部操作APIを有効にし、必要な操作権限を選択して保存します。</li><li>接続テストを実行します。このテストはこのPCからの確認です。</li><li>プロンプトリストまたは漫画作成画面で「Museとの連携メッセージ」をコピーし、Museのチャットに貼り付けます。</li></ol>` }
 };
 let service = null, refreshing = false, saving = false;
@@ -92,13 +92,14 @@ api('/api/start/settings').then(d => {
     if ($('guide').open && !$('urlForm').hidden) showServiceUrl();
 });
 $('refresh').onclick = refresh;
+document.addEventListener('rikai-settings-saved', refresh);
 for (const button of document.querySelectorAll('[data-guide]')) button.onclick = () => {
     service = button.dataset.guide;
     const g = guides[service];
-    $('guideTitle').textContent = g.title + ' の使い方・設定';
+    $('guideTitle').textContent = g.title + ' の設定';
     $('guideText').innerHTML = g.html;
     $('guideStatus').textContent = '';
-    $('urlForm').hidden = !['rikai', 'forge'].includes(service);
+    $('urlForm').hidden = service !== 'forge';
     $('networkSettingsPanel').hidden = !['tailscale', 'muse'].includes(service);
     $('appSettingsForm').hidden = service !== 'tailscale';
     $('museSettingsPanel').hidden = service !== 'muse';
@@ -119,7 +120,7 @@ $('urlForm').onsubmit = async e => {
         serviceUrls[key] = url.replace(/\/$/, '');
         $('serviceUrl').value = serviceUrls[key];
         await refresh();
-        $('guideStatus').textContent = '保存しました。接続状況：' + $(service + 'State').textContent;
+        $('guideStatus').textContent = '保存しました。';
     } catch (e) {
         $('guideStatus').textContent = e.message;
     } finally {

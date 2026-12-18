@@ -19,15 +19,15 @@
             </header>
 <section>
                 <div class="section-heading">
-                    <h2>初期設定・接続状況</h2><button id="refresh">接続を確認する</button></div>
-                <p>初めて利用する場合は、必要なサービスの「使い方・設定」を開いてください。すべての接続設定を行う必要はありません。</p>
+                    <h2>初期設定・接続状況</h2><button id="refresh">表示を更新</button></div>
+                <p>初めて利用する場合は、必要なサービスの設定（歯車アイコン）を開いてください。すべての接続設定を行う必要はありません。</p>
 <div class="services">
 {% for key,name,description in [('tailscale','Tailscale','Museとの外部API連携'),('rikai','RikAI','プロンプトの翻訳'),('forge','Forge Neo','イラスト生成・再生成'),('muse','Muse','外部AIによる制作支援'),('tags','タグ辞書','タグの検索・日本語訳')] %}
 <article class="service">
                         <div class="section-heading">
-                            <h3>{{name}}</h3><span class="state" id="{{key}}State">確認中</span></div>
+                            <h3>{{name}}</h3><div class="service-heading"><span class="state" id="{{key}}State">確認中</span><button type="button" class="service-settings" aria-label="{{name}}の設定" title="設定" {% if key == "tags" %}id="openTagBuildModal"{% else %}data-guide="{{key}}"{% endif %}><svg viewBox="-1 -1 26 26" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.6 3.1 2 .9 2.7-1.8 2.5 2.5-1.8 2.7.9 2L24 12l-3.1.6-.9 2 1.8 2.7-2.5 2.5-2.7-1.8-2 .9L14 22h-4l-.6-3.1-2-.9-2.7 1.8-2.5-2.5L4 14.6l-.9-2L0 12l3.1-.6.9-2-1.8-2.7 2.5-2.5L7.4 6l2-.9z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
                         <p>{{description}}</p>
-                        <p class="detail" id="{{key}}Detail"></p>{% if key == "tags" %}<button id="openTagBuildModal">使い方・データ構築</button>{% else %}<button data-guide="{{key}}">使い方・設定</button>{% endif %}{% if key == "rikai" %}<div><button id="rikaiLaunch" disabled>RikAIを起動</button></div><p id="rikaiLaunchStatus" role="status"></p>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div>
+                        <p class="detail" id="{{key}}Detail"></p>{% if key == "rikai" %}<div><button id="rikaiLaunch" disabled>RikAIを起動</button></div><p id="rikaiLaunchStatus" role="status"></p>{% endif %}{% if key == "forge" %}<div><button id="forgeLaunch" disabled>Forge Neoを起動</button></div>
                         <p id="forgeLaunchStatus" role="status"></p>{% endif %}</article>
 {% endfor %}</div>
                 <p id="checkedAt" role="status"></p>
@@ -55,16 +55,28 @@
                 <h2 id="guideTitle"></h2><button id="closeGuide" aria-label="閉じる">×</button></header>
             <div id="guideText"></div>
             {% include 'common/app_settings.html' %}
-            <form id="urlForm" hidden><label>接続先URL<input id="serviceUrl" type="url" required></label><button type="submit">保存して接続確認</button></form>  <section class="external-settings" id="forgeLauncherSettings" hidden>
+            <form id="urlForm" hidden><label>接続先URL<input id="serviceUrl" type="url" required></label><button type="submit">保存</button></form>  <section class="external-settings" id="forgeLauncherSettings" hidden>
     <h2>Forge Neo起動設定</h2>
     <label>起動BATファイル<input id="forgeBatPath" type="text" style="display:block;width:100%;box-sizing:border-box;margin:6px 0"></label>
     <div class="external-actions"><button type="button" id="forgeBatBrowse">参照</button><button type="button" id="forgeBatSave">保存</button></div>
     <p id="forgeBatMessage" role="status" aria-live="polite"></p>
   </section>
 <section class="external-settings" id="rikaiLauncherSettings" hidden>
-    <h2>RikAI起動設定</h2>
-    <label>llama-server.exe<input id="rikaiExePath" type="text" style="display:block;width:100%;box-sizing:border-box;margin:6px 0" placeholder="PATHから自動検出"></label>
-    <div class="external-actions"><button type="button" id="rikaiExeBrowse">参照</button><button type="button" id="rikaiExeSave">保存</button></div>
+    <h2>利用方式</h2>
+    <div><label><input type="radio" name="rikaiMode" value="local" checked> 本アプリからRikAIを起動する</label></div>
+    <div><label><input type="radio" name="rikaiMode" value="external"> 外部LLMサーバーを利用する</label></div>
+    <div id="rikaiLocalSettings">
+        <label>llama-server.exe<input id="rikaiExePath" type="text" style="display:block;width:100%;box-sizing:border-box;margin:6px 0" placeholder="PATHから自動検出"></label>
+        <button type="button" id="rikaiExeBrowse">参照</button>
+        <div><label>起動ポート <input id="rikaiPort" type="number" min="1" max="65535" step="1" value="53843"></label></div>
+        <p>通常は53843のままで使用できます。他のアプリと競合する場合は変更してください。</p>
+        <p>接続先URL（自動設定）：<output id="rikaiLocalUrl"></output></p>
+    </div>
+    <div id="rikaiExternalSettings" hidden>
+        <label>接続先URL<input id="rikaiExternalUrl" type="url" style="display:block;width:100%;box-sizing:border-box;margin:6px 0"></label>
+        <p>外部で起動した互換LLMサーバーのURLを指定してください。</p>
+    </div>
+    <div class="external-actions"><button type="button" id="rikaiExeSave">保存</button></div>
     <p id="rikaiExeMessage" role="status" aria-live="polite"></p>
   </section>
 <p id="guideStatus" role="status"></p>

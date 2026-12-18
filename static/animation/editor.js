@@ -606,8 +606,8 @@ async function render(preview = false) {
         }
         if (!preview) {
             const a = document.createElement('a');
-            a.href = url('download/' + job);
-            a.download = 'animation.mp4';
+            a.download = (projectName || 'animation').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').slice(0, 100) + '_animation_' + localExportTimestamp_static_animation_editor_js() + '.mp4';
+            a.href = url('download/' + job) + '?filename=' + encodeURIComponent(a.download);
             document.body.append(a);
             a.click();
             a.remove();
@@ -1162,3 +1162,9 @@ $('contextInpaint').onclick = async () => {
         $('status').textContent = e.message;
     }
 };
+
+function localExportTimestamp_static_animation_editor_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

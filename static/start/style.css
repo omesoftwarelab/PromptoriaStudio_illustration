@@ -146,3 +146,6 @@ dialog li {
 #applyUpdate:hover {
     background: #416da6
 }
+
+.service-heading { display: flex; align-items: center; gap: 8px; }
+.service-settings { display: inline-flex; align-items: center; justify-content: center; padding: 4px; flex: none; }

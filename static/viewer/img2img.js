@@ -58,7 +58,7 @@ window.ViewerImg2Img = (() => {
     fields.denoising_strength.oninput=()=>{$('i2iDenoise').value=Number(fields.denoising_strength.value).toFixed(2);};
     $('i2iDownload').onclick=()=>{
         if(busy||!resultUrl)return;
-        const a=document.createElement('a');a.href=resultUrl;a.download=resultName;
+        const a=document.createElement('a');a.href=resultUrl;a.download=resultName.replace(/\.([^.]+)$/, `_${localExportTimestamp_static_viewer_img2img_js()}.$1`);
         document.body.appendChild(a);a.click();a.remove();
     };
     $('i2iRandom').onclick=()=>{fields.seed.value='-1';};
@@ -88,3 +88,9 @@ window.ViewerImg2Img = (() => {
     window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});
     return {open};
 })();
+
+function localExportTimestamp_static_viewer_img2img_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

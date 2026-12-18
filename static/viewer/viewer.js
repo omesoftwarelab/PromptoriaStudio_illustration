@@ -470,7 +470,7 @@ setInterval(() => {
 const backgroundRows=[];
 const backgroundEditor=BackgroundEditor.create({rows:backgroundRows,single:true,rectangle:true,options:()=>({blur:'0',shrink:'0',white:'0'}),onApply(row,blob){
     const url=URL.createObjectURL(blob);
-    const a=document.createElement('a'); a.href=url; a.download=row.file.name.replace(/\.[^.]+$/, '')+'_transparent.png'; a.click();
+    const a=document.createElement('a'); a.href=url; a.download=row.file.name.replace(/\.[^.]+$/, '')+'_transparent_'+localExportTimestamp_static_viewer_viewer_js()+'.png'; a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
 }});
 window.addEventListener('beforeunload',e=>{if(backgroundEditor.dirty){e.preventDefault();e.returnValue='';}});
@@ -492,7 +492,7 @@ document.querySelector('#removeBackground').onclick = async function () {
 const cleanerRows=[];
 const cleanerEditor=BackgroundEditor.create({rows:cleanerRows,single:true,cleaner:true,dialogId:'cleanerPreview',onRegenerate: (...args)=>ViewerImg2Img.open(...args),onApply(row,blob){
     const url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download=row.file.name.replace(/\.[^.]+$/, '')+'_cleaned.png';a.click();
+    a.href=url;a.download=row.file.name.replace(/\.[^.]+$/, '')+'_cleaned_'+localExportTimestamp_static_viewer_viewer_js()+'.png';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
 }});
 window.addEventListener('beforeunload',e=>{if(cleanerEditor.dirty){e.preventDefault();e.returnValue='';}});
@@ -509,3 +509,9 @@ document.getElementById('openCleaner').onclick=async function(){
         const row={file,path:item.path};cleanerRows.splice(0,cleanerRows.length,row);if(!await cleanerEditor.open(row))cleanerRows.length=0;
     }catch(e){alert(e.message);}finally{this.disabled=false;}
 };
+
+function localExportTimestamp_static_viewer_viewer_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

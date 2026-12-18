@@ -61,7 +61,7 @@ def video(job): return send_from_directory(root()/job,'output.mp4',conditional=T
 
 @slideshow_bp.get('/download/<job>')
 def download(job):
-    return send_from_directory(root()/job,'output.mp4',as_attachment=True,download_name='slideshow.mp4',conditional=True)
+    return send_from_directory(root()/job,'output.mp4',as_attachment=True,download_name=(request.args.get('filename', '').replace('\\', '/').rsplit('/', 1)[-1].replace('\r', '').replace('\n', '').replace('\x00', '')[:240] or 'slideshow.mp4'),conditional=True)
 
 @slideshow_bp.get('/jobs/<job>')
 def status(job):

@@ -139,7 +139,7 @@ $('save').onclick = async () => {
         const url = URL.createObjectURL(await res.blob());
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'transparent_images.zip';
+        a.download = (projectTitle || 'transparent_images').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') + '_transparent_' + localExportTimestamp_static_background_app_js() + '.zip';
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
@@ -368,3 +368,9 @@ list: async () => await (await projectRequest()).json(), current: () => projectI
 $('projectNew').onclick = () => explorer.show('new');
 $('projectOpen').onclick = () => explorer.show('open');
 $('projectSave').onclick = () => explorer.show('save');
+
+function localExportTimestamp_static_background_app_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

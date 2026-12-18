@@ -3,7 +3,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 from routes.prompt_list_routes import local, control, LOCK, root
 
 start_bp = Blueprint('start', __name__)
-KEYS = {'rikai': 'llama_server_url', 'forge': 'forge_server_url'}
+KEYS = {'forge': 'forge_server_url'}
 
 @start_bp.before_request
 def guard():
@@ -152,36 +152,76 @@ def _rikai_exe():
         return ''
 
 
-def _rikai_port_busy():
+def _rikai_port_busy(port):
+    # bindで待受前の予約も検出する。Windowsでは排他的に確認する。
     with socket.socket() as sock:
-        sock.settimeout(0.3)
-        return sock.connect_ex(('127.0.0.1', 8080)) == 0
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            sock.bind(('127.0.0.1', port))
+        except OSError:
+            return True
+        return False
+
+
+def _rikai_settings(cfg, exe):
+    return dict(path=exe, available=bool(exe), mode=cfg['rikai_mode'],
+                port=cfg['rikai_port'], external_url=cfg['rikai_external_url'])
 
 
 @start_bp.route('/api/start/rikai-launcher', methods=['GET', 'POST'])
 def rikai_launcher():
     cfg = current_app.config['APP_CONFIG']
     if request.method == 'POST':
-        value = (request.get_json(silent=True) or {}).get('path', '')
-        if not isinstance(value, str):
-            return jsonify(error='パスが不正です。'), 400
-        value = value.strip()
-        if value:
-            path = Path(value)
-            if not path.is_absolute() or path.name.lower() != 'llama-server.exe' or not path.is_file():
-                return jsonify(error='llama-server.exeを指定してください。'), 400
-        _save_rikai_path(value)
-    exe = _rikai_exe()
-    return jsonify(path=exe, available=bool(exe))
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or data.get('mode') not in ('local', 'external'):
+            return jsonify(error='利用方式が不正です。'), 400
+        mode = data['mode']
+        changes = {'rikai_mode': mode}
+        if mode == 'local':
+            value, port = data.get('path'), data.get('port')
+            if not isinstance(value, str) or type(port) is not int or not 1 <= port <= 65535:
+                return jsonify(error='パスまたはポート番号が不正です。'), 400
+            value = value.strip()
+            if value:
+                path = Path(value)
+                if not path.is_absolute() or path.name.lower() != 'llama-server.exe' or not path.is_file():
+                    return jsonify(error='llama-server.exeを指定してください。'), 400
+            changes.update(rikai_server_exe=value, rikai_port=port,
+                           llama_server_url=f'http://127.0.0.1:{port}')
+        else:
+            url = data.get('external_url')
+            try:
+                if not isinstance(url, str) or len(url) > 2048 or any(c.isspace() for c in url):
+                    raise ValueError()
+                parsed = urlsplit(url)
+                if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('', '/'):
+                    raise ValueError()
+                if parsed.port is not None and not 1 <= parsed.port <= 65535:
+                    raise ValueError()
+            except ValueError:
+                return jsonify(error='接続先URLが不正です。'), 400
+            changes.update(rikai_external_url=url.rstrip('/'), llama_server_url=url.rstrip('/'))
+        with _RIKAI_LOCK, current_app.config['CONFIG_LOCK']:
+            old = cfg.copy()
+            cfg.update(changes)
+            try:
+                current_app.config['SAVE_APP_CONFIG']()
+            except Exception:
+                cfg.clear(); cfg.update(old)
+                raise
+            return jsonify(_rikai_settings(cfg, cfg.get('rikai_server_exe', '')))
+    exe = _rikai_exe() if cfg['rikai_mode'] == 'local' else cfg.get('rikai_server_exe', '')
+    return jsonify(_rikai_settings(cfg, exe))
 
 
 @start_bp.get('/api/start/rikai-launcher/status')
 def rikai_launcher_status():
-    # 定期確認では実行ファイルの探索も設定の書き込みも行わない。
     cfg = current_app.config['APP_CONFIG']
     with _RIKAI_LOCK:
         running = _RIKAI_PROCESS is not None and _RIKAI_PROCESS.poll() is None
-    return jsonify(launching=running, occupied=_rikai_port_busy(), local_url=cfg['llama_server_url'].rstrip('/') in ('http://127.0.0.1:8080', 'http://localhost:8080'))
+        local_mode = cfg['rikai_mode'] == 'local'
+        return jsonify(launching=running, occupied=local_mode and _rikai_port_busy(cfg['rikai_port']), local_url=local_mode)
 
 
 @start_bp.post('/api/start/rikai-launcher/browse')
@@ -198,13 +238,16 @@ def rikai_launch():
     with _RIKAI_LOCK:
         if os.name != 'nt':
             return jsonify(error='Windows環境専用です。'), 400
-        if current_app.config['APP_CONFIG']['llama_server_url'].rstrip('/') not in ('http://127.0.0.1:8080', 'http://localhost:8080'):
-            return jsonify(error='接続先URLを http://127.0.0.1:8080 に設定してください。'), 400
-        if (_RIKAI_PROCESS is not None and _RIKAI_PROCESS.poll() is None) or _rikai_port_busy():
-            return jsonify(error='起動済み、起動中、またはポート8080が使用中です。'), 409
+        cfg = current_app.config['APP_CONFIG']
+        if cfg['rikai_mode'] != 'local':
+            return jsonify(error='外部LLMサーバーを利用する設定です。'), 400
+        port = cfg['rikai_port']
+        if (_RIKAI_PROCESS is not None and _RIKAI_PROCESS.poll() is None) or _rikai_port_busy(port):
+            return jsonify(error=f'起動済み、起動中、またはポート{port}が使用中です。'), 409
         exe = _rikai_exe()
         env = os.environ.copy()
         env['PROMPTORIA_LLAMA_SERVER'] = exe or 'llama-server.exe'
+        env['PROMPTORIA_RIKAI_PORT'] = str(port)
         try:
             _RIKAI_PROCESS = subprocess.Popen([os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/v:off', '/c', 'start-rikai.bat'], cwd=current_app.root_path, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
         except OSError as exc:

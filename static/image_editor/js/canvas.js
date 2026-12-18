@@ -1721,7 +1721,7 @@ window.EditorCanvas = (() => {
     });
 
     const a = document.createElement("a");
-    a.download = (window.EditorApp.state.name || "image-edit") + ".png";
+    a.download = (window.EditorApp.state.name || "image-edit").replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') + '_text_' + localExportTimestamp_static_image_editor_js_canvas_js() + '.png';
     a.href = exportCanvas.toDataURL("image/png");
     a.click();
   }
@@ -1741,3 +1741,8 @@ window.EditorCanvas = (() => {
   };
 })();
 
+function localExportTimestamp_static_image_editor_js_canvas_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

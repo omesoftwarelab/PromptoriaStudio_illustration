@@ -48,7 +48,10 @@ NSFW_KEYWORDS_PATH = BASE_DIR / "static" / "data" / "nsfw_keywords.json"
 DEFAULT_CONFIG = {
     "forge_server_url": "http://127.0.0.1:7860",
     "forge_request_timeout_seconds": 1800,
-    "llama_server_url": "http://127.0.0.1:8080",
+    "llama_server_url": "http://127.0.0.1:53843",
+    "rikai_mode": "local",
+    "rikai_port": 53843,
+    "rikai_external_url": "http://127.0.0.1:53843",
     "api_key": "",
     "model": "local-model",
     "port": 53841,
@@ -125,6 +128,15 @@ def load_config() -> dict[str, Any]:
 
     config = DEFAULT_CONFIG.copy()
     config.update(user_config)
+    # 旧設定の接続先を維持する。旧アプリから起動可能だったURLだけローカル扱い。
+    if "rikai_mode" not in user_config:
+        url = config["llama_server_url"]
+        if "llama_server_url" in user_config:
+            config["rikai_external_url"] = url
+            if url.rstrip("/") in ("http://127.0.0.1:8080", "http://localhost:8080"):
+                config["rikai_port"] = 8080
+            else:
+                config["rikai_mode"] = "external"
     if config != user_config:
         write_config(config)
     return config

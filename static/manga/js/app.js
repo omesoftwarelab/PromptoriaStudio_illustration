@@ -406,7 +406,7 @@ $('exportPng').onclick = () => action(async () => {
     if (!Number.isInteger(w) || w < 100 || w * h > 32000000) throw Error('出力サイズが範囲外です');
     const blob = await exportBlob(w, h), url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url;
-    a.download = 'manga.png';
+    a.download = (state.project_title || 'manga').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') + '_manga_' + localExportTimestamp_static_manga_js_app_js() + '.png';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
@@ -419,4 +419,10 @@ async function processExports() {
         const r = await fetch('/api/muse/manga/exports/' + job.id, { method: 'POST', body: form });
         if (!r.ok) throw Error('PNG出力の保存に失敗しました');
     }
+}
+
+function localExportTimestamp_static_manga_js_app_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
 }

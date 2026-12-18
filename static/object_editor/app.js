@@ -998,7 +998,7 @@ $('deleteLayer').onclick = () => {
 function download(blob, name) {
     const u = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = u;
-    a.download = name;
+    a.download = (projectName || d()?.layers[d().selected]?.name?.replace(/\.[^.]+$/, '') || 'image').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') + '_' + localExportTimestamp_static_object_editor_app_js() + '_' + name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
@@ -1261,3 +1261,9 @@ window.addEventListener("beforeunload", event => {
     event.preventDefault();
     event.returnValue = true;
 });
+
+function localExportTimestamp_static_object_editor_app_js() {
+    const now = new Date();
+    const pad = (value, width = 2) => String(value).padStart(width, '0');
+    return `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}_${pad(now.getMilliseconds(), 3)}`;
+}

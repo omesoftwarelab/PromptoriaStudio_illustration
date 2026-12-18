@@ -91,6 +91,65 @@ def browse_directory():
         return jsonify(error=str(e)), 400
 
 
+def prepare_forge_launch_bat(source, root):
+    # 標準の webui-user.bat の直線的な設定だけを安全に変換する。
+    # バイト列のまま処理し、元の文字コードと改行を維持する。
+    raw = source.read_bytes()
+    error = '起動BATの形式を安全に変換できません。本アプリ外から --api を指定して起動してください。'
+    if b'\x00' in raw or raw.startswith(b'\xef\xbb\xbf'):
+        raise ValueError(error)
+    lines = raw.splitlines(keepends=True)
+    result = []
+    calls = 0
+    for line in lines:
+        body = line.rstrip(b'\r\n')
+        ending = line[len(body):]
+        stripped = body.strip()
+        if b'^' in body or b'\x1a' in body:
+            raise ValueError(error)
+        if not stripped or re.fullmatch(rb'@?echo\s+off', stripped, re.I) or re.match(rb'(?:rem(?:\s|$)|::)', stripped, re.I):
+            result.append(line)
+            continue
+        if calls:
+            raise ValueError(error)
+        # %~dp0 はコピー先ではなく元のBATのディレクトリを参照する。
+        body = re.sub(rb'%~dp0', b'%PROMPTORIA_FORGE_SOURCE_DIR%', body, flags=re.I)
+        stripped = body.strip()
+        if re.fullmatch(rb'@?call\s+(?:webui\.bat|"webui\.bat"|"?%PROMPTORIA_FORGE_SOURCE_DIR%webui\.bat"?)', stripped, re.I):
+            # 最終設定の後に追加するため、既存の引数や変数展開を維持する。
+            result.append(b'set "COMMANDLINE_ARGS=%COMMANDLINE_ARGS% --api"\r\n')
+            result.append(body + ending)
+            calls += 1
+            continue
+        if not re.fullmatch(rb'@?set\s+(?:"[A-Za-z_][A-Za-z0-9_]*=[^"\r\n]*"|[A-Za-z_][A-Za-z0-9_]*=.*)', stripped, re.I):
+            raise ValueError(error)
+        if re.search(rb'[&|<>^!]|%[0-9*]|%~', body) or re.match(rb'@?set\s+"?PROMPTORIA_FORGE_SOURCE_DIR=', stripped, re.I):
+            raise ValueError(error)
+        result.append(body + ending)
+    if calls != 1:
+        raise ValueError(error)
+    # 既存のリテラル指定がある場合は追加行を省略する。
+    assignments = [re.match(rb'\s*@?set\s+"?COMMANDLINE_ARGS=(.*?)"?\s*$', x.rstrip(b'\r\n'), re.I) for x in result if x != b'set "COMMANDLINE_ARGS=%COMMANDLINE_ARGS% --api"\r\n']
+    # 最後の代入を確認する（コメントや後続の空行にも対応）。
+    args = [m.group(1) for m in assignments if m]
+    if args and b'"' not in args[-1] and re.search(rb'(?:^|\s)--api(?:\s|$)', args[-1]):
+        result.remove(b'set "COMMANDLINE_ARGS=%COMMANDLINE_ARGS% --api"\r\n')
+    folder = Path(root) / 'usr-data' / 'forge-launcher'
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / 'webui-promptoria.bat'
+    if any(c in str(target) for c in '%!&|<>^"'):
+        raise ValueError(error)
+    if target.resolve() == source.resolve():
+        raise ValueError('元の起動BATを指定してください。')
+    temp = folder / (uuid.uuid4().hex + '.tmp')
+    try:
+        temp.write_bytes(b''.join(result))
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target
+
+
 @bp.post('/api/launch')
 def launch():
     global LAUNCH_PROCESS
@@ -104,7 +163,10 @@ def launch():
             except requests.RequestException: pass
             path = Path(current_app.config['APP_CONFIG'].get('forge_start_bat',''))
             if any(c in str(path) for c in '%!&|<>^\"') or not path.is_absolute() or path.suffix.lower() != '.bat' or not path.is_file(): raise ValueError('起動BATを登録してください。')
-            LAUNCH_PROCESS = subprocess.Popen([os.environ.get('COMSPEC','cmd.exe'),'/d','/c','call',str(path)], cwd=path.parent, creationflags=subprocess.CREATE_NEW_CONSOLE)
+            generated = prepare_forge_launch_bat(path, current_app.root_path)
+            env = os.environ.copy()
+            env['PROMPTORIA_FORGE_SOURCE_DIR'] = str(path.parent) + os.sep
+            LAUNCH_PROCESS = subprocess.Popen([os.environ.get('COMSPEC','cmd.exe'),'/d','/v:off','/c','call',str(generated)], cwd=path.parent, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
             return jsonify(ok=True)
         except Exception as e: return jsonify(error=str(e)),400
 
