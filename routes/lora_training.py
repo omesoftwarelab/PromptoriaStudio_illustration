@@ -269,8 +269,14 @@ def gpu_status():
         if now - CACHE.get('time', -100) < 5:
             return CACHE['value']
         try:
-            r = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.used,memory.total', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=4, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            value = [{'name': n.strip(), 'used': int(u), 'total': int(t)} for n,u,t in csv.reader(r.stdout.splitlines())]
+            r = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=4, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            def metric(value):
+                try:
+                    result = float(value.strip())
+                    return result if math.isfinite(result) else None
+                except ValueError:
+                    return None
+            value = [{'name': n.strip(), 'used': int(u), 'total': int(t), 'free': int(t)-int(u), 'utilization': metric(util), 'temperature': metric(temp), 'power': metric(power)} for n,u,t,util,temp,power in csv.reader(r.stdout.splitlines())]
         except (OSError, ValueError, subprocess.SubprocessError):
             value = []
         CACHE.update(time=now, value=value)

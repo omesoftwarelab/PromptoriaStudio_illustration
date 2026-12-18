@@ -19,7 +19,7 @@
     },
     {
       "path": "app.py",
-      "sha256": "ba6fdb559d9277d5a6f43e561bb28b1e6c83880fcd13580ddddebd0819690aaa"
+      "sha256": "6c1b0d1821e2f3ed3c8a20904f3b2a07ccd7c5c8c20d10f8acd4e3486a012d5f"
     },
     {
       "path": "docs/MOBILE_VIEWER.md",
@@ -27,7 +27,7 @@
     },
     {
       "path": "docs/MUSE_API.md",
-      "sha256": "efe0455ca4b64e77eb30b0ef27b5b39af9922271979164749de950ab3f96c429"
+      "sha256": "7a0ca77f544fe0018096d6ef46459fd7d23cdd55bfa12b5b84a8f42a9bbea53b"
     },
     {
       "path": "docs/MUSE_MANGA_PROMPT.md",
@@ -127,7 +127,7 @@
     },
     {
       "path": "routes/lora_training.py",
-      "sha256": "cfdb01526cb6ef26cd4e3f1a724a6ab4cfef5d8d6b09de98379d8ee7bc747b02"
+      "sha256": "b75d50967e201bebab3738eebd09489e42d3c1fdcacdb314b483e28a7737e740"
     },
     {
       "path": "routes/manga_routes.py",
@@ -135,7 +135,7 @@
     },
     {
       "path": "routes/mobile_routes.py",
-      "sha256": "24b16e39f10651a8d51b3e7a80c45043c1f8928be74c2278ceb7c0cd59d30632"
+      "sha256": "8f1017ca951267c6e0353be59c4ccf7ffe79eb2b39c17d09c1da1c923dea8dc8"
     },
     {
       "path": "routes/muse_limits.py",
@@ -148,6 +148,10 @@
     {
       "path": "routes/network_firewall.py",
       "sha256": "11eb9b0f19c94a8b2b752e322bc7305e3fad1aa4535a7f6a3dd3d11ca44af37d"
+    },
+    {
+      "path": "routes/network_serve.py",
+      "sha256": "bd5cc615692d7d9d9e5b1d4baf20d7a70bccc38e3f4413e4c7a34ad5c0141dfc"
     },
     {
       "path": "routes/object_editor_processing.py",
@@ -163,7 +167,7 @@
     },
     {
       "path": "routes/prompt_list_routes.py",
-      "sha256": "70393a4541d3261461eb480de9d4721906e3b533d0b360fd3e8eb2fc38984e73"
+      "sha256": "68a6b60ad12f37afb1e80f97c4171db95cdb89389b19a00de9916844aa0930e8"
     },
     {
       "path": "routes/slideshow_routes.py",

@@ -4,7 +4,7 @@
 ローカルのプロンプトリスト画面で「Museとの連携メッセージ」を押し、Museのチャットに貼り付ける。外部操作APIを有効にし、読み取り権限とMuseから到達可能なTailscale接続先を設定しておく。コピー内容には認証トークンが含まれるため、公開しないこと。
 
 ## 接続と認証
-このガイドを取得したサーバーの同じホスト・ポートを使用する。全リクエストに `Authorization: Bearer <token>` を付ける。JSON送信時は `Content-Type: application/json`。トークンをログや報告に含めない。ユーザーの指示の範囲内で操作する。管理画面の設定変更は外部APIではできない。
+外部接続には設定画面に表示されるMagicDNS名のHTTPS URL（Tailscale Serve）を使用する。IPアドレス宛てのHTTP接続は使用しない。このガイドを取得したサーバーの同じホスト・ポートを使用する。全リクエストに `Authorization: Bearer <token>` を付ける。JSON送信時は `Content-Type: application/json`。トークンをログや報告に含めない。Secure Vaultなどの安全な認証情報管理機能へのトークンの保存を許可する。保存したトークンはAPI操作や定期的な状態確認に利用してよい。ユーザーの指示の範囲内で操作する。管理画面の設定変更は外部APIではできない。
 
 ## 共通操作権限
 read（読み取り）、edit（編集）、delete（素材・編集要素の削除）、settings（生成設定変更）、generate（画像生成）、create（プロジェクト作成）、overwrite（既存プロジェクトの上書き）、images（画像取得・漫画出力）、project_delete（プロジェクト削除）。生成に伴う画像の差し替えはgenerateに含む。複数の権限が必要な操作はすべて必要。
@@ -13,6 +13,7 @@ read（読み取り）、edit（編集）、delete（素材・編集要素の削
 | メソッド | パス | 権限 |
 |---|---|---|
 | GET | /api/muse/guide | read |
+| GET | /api/muse/status | read |
 | GET | /api/muse/manga/guide | read |
 | GET | /api/muse/capabilities | read |
 | GET | /api/muse/samplers | read |
@@ -25,6 +26,7 @@ read（読み取り）、edit（編集）、delete（素材・編集要素の削
 | PATCH | /api/muse/projects/{id} | overwrite（変更内容に応じてedit、delete、settingsも必要） |
 | DELETE | /api/muse/projects/{id} | project_delete |
 | POST | /api/muse/projects/{id}/generate | generate |
+| POST | /api/muse/generate | generate |
 | GET | /api/muse/jobs/{job_id} | read |
 | POST | /api/muse/jobs/{job_id}/cancel | generate |
 | GET | /api/muse/images/{image_id}.png | images |
@@ -73,6 +75,15 @@ PATCH例（revisionは実際の値に置換）：
 | loras | [] | 最大10個、weightは-2〜2 |
 
 LoRAは `[{"name":"model","weight":0.8}]` または `"<lora:model:0.8>, <lora:other:0.5>"`（改行区切りも可）。共通LoRAは各positiveの先頭に追加される。Forge Neoで利用可能なモデル・サンプラー等を指定すること。
+
+## プロジェクトを作成しない単発生成
+自然言語の指示からプロンプトを作成し、POST `/api/muse/generate` で1枚生成する。プロジェクトの作成・編集は不要。設定は capabilities の制約と初期値に従い、seeds は必ず1個とする。
+
+```json
+{"request_id":"0123456789abcdef0123456789abcdef","positive":"1girl, anime coloring","negative":"blurry","settings":{"width":1024,"height":1024,"seeds":[123456]}}
+```
+
+request_id は操作ごとに新しいUUIDのhexを使用する。応答はHTTP 202、project_id は null、total は1。既存のジョブ状態確認APIで完了を確認する。同じrequest_idの当日再送は重複生成しない。既存の日次・容量・同時生成制限を共用する。画像はForge Neoの通常出力先に保存され、Mobile Viewerで確認する。完了後はジョブの `last_completed.image_id` を取得し、GET `/api/muse/images/{image_id}.png` で画像を取得できる（images 権限が必要）。`.jpg` でサムネイルも取得できる。画像IDの参照情報は既存のジョブ履歴（直近100件）に保持される。画像ファイルが削除された場合や出力フォルダが変更された場合は取得できない。中断の挙動は既存ジョブと同じで、生成中の1枚は完了まで待つ。
 
 ## 生成開始と進捗
 保存済みプロジェクトを使用する。POST `/api/muse/projects/{id}/generate` の例：
@@ -176,3 +187,14 @@ POST project は multipart/form-data。project フィールドにプロジェク
 POST crop は multipart/form-data の image, rect（JSON）, output（JSON）を受け取り、PNGを返す。DELETE project は JSON の title を指定し、ごみ箱へ移動する。画像生成はMuse側で行い、生成した画像を保存APIに添付する。このAPIにはZIP出力・LoRA学習開始の操作はない。
 
 イラスト集A〜Dは各3列×2行の6カット（計24件）。各カットは正方形。参考画像は全て生成時の資料として使用し、学習データには自動追加しない。旧形式の指示文は画面で開いて保存すると新形式が補完される。保存APIのリクエスト上限は128MiB。
+
+
+## 状態確認（読み取り専用）
+`GET /api/muse/status` は既存のBearer認証とread権限で利用する。生成や学習を開始・停止しない。
+- `generation`: 最新の単発またはPrompt List生成ジョブ。job_id、project_id（単発はnull）、status、total、completed、remaining、current、last_completed、elapsed_seconds。未実行はnull。
+- `projects`: 保存済みPrompt Listごとのid、title、prompts、total、completed、remaining、progress。現在のプロンプトとSeedの組み合わせに対応する保存済み画像記録を数える。実ファイルの存在確認は行わない。
+- `forge`: online、busy、progress（0〜1）、step、total_steps、eta_seconds、checkpoint。Forge全体の現在の進捗であり、最新ジョブ固有の進捗とは限らない。
+- `training`: state、name、step、total、loss、elapsed_seconds、progress（0〜1）、eta_seconds（ログからの概算）、epoch（現行ログから取得できないためnull）。
+- `gpu`: GPUごとのname、used、total、free（MiB）、utilization（%）、temperature（℃）、power（W）。取得不可は空配列またはnull。GPU情報は5秒キャッシュ。
+- `rikai`: online。
+未取得値は推測しない。ユーザーが5秒ごとの報告を指示した場合、応答後に次の問い合わせまで5秒以上待ち、対象ジョブのIDと状態を確認する。既存の全API共通30回/分制限を守る。429の場合は待機する。生成完了・失敗・中断、学習完了・停止・失敗・状態不明を報告し、監視を終了する。別ジョブに切り替わった場合は元のジョブ状態APIを参照する。MUSE自身が途中報告や継続監視を実行できる場合に限る。サーバーからのプッシュ通知はない。

@@ -21,7 +21,7 @@ def authorize():
     password_hash = config.get('mobile_password_hash', '')
     if not password_hash or not auth or auth.type != 'basic' or auth.username != config.get('mobile_username') or not check_password_hash(password_hash, auth.password or ''):
         return Response('Authentication required', 401, {'WWW-Authenticate': 'Basic realm="Promptoria Mobile", charset="UTF-8"', 'Cache-Control': 'no-store'})
-    if request.method == 'POST' and (request.headers.get('X-Mobile-Action') != '1' or request.headers.get('Origin') != request.host_url.rstrip('/')):
+    if request.method == 'POST' and (request.headers.get('X-Mobile-Action') != '1' or request.headers.get('Origin') != (current_app.config.get('MOBILE_URL') or '').removesuffix('/mobile/')):
         abort(403)
 
 @mobile_bp.after_request
@@ -116,10 +116,10 @@ def training_api(action):
     return handler()
 
 
-def create_mobile(app, host, create_server, config):
+def create_mobile(app, host, create_server, config, port=None):
     if not config.get('mobile_username') or not config.get('mobile_password_hash'):
         return
-    port = config['mobile_port']
+    port = config['mobile_port'] if port is None else port
     allowed = {'/mobile/', '/mobile/folders', '/mobile/images', '/mobile/trash', '/static/mobile/viewer.js', '/static/mobile/viewer.css'}
     allowed.update({'/mobile/training/', '/static/mobile/navigation.css', '/static/mobile/training.css',
                     '/static/lora_training/app.js', '/static/lora_training/style.css',

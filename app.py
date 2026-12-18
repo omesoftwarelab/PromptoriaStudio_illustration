@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import atexit
 import base64
 import math
 from PIL import Image
@@ -186,6 +187,15 @@ def tailscale_ipv4():
 
 # Each listener owns its own waitress socket map and worker pool.
 NETWORK_SERVERS = {}
+SERVE_SESSIONS = {}
+
+from routes import network_serve
+
+
+@atexit.register
+def close_serve_sessions():
+    for process in list(SERVE_SESSIONS.values()):
+        network_serve.stop(process)
 
 
 def muse_only(environ, start_response):
@@ -197,13 +207,17 @@ def muse_only(environ, start_response):
 
 
 def listener_targets(config, host):
-    targets = {"muse": (host if config["tailscale"] else "127.0.0.1", config["muse_port"])}
+    targets = {"muse": ("127.0.0.1", 0 if config["tailscale"] else config["muse_port"], host, config["muse_port"])}
     if config["tailscale"] and config.get("mobile_username") and config.get("mobile_password_hash"):
-        targets["mobile"] = (host, config["mobile_port"])
+        targets["mobile"] = ("127.0.0.1", 0, host, config["mobile_port"])
     return targets
 
 
 def stop_listener(name):
+    process = SERVE_SESSIONS.get(name)
+    if process is not None:
+        network_serve.stop(process)
+        SERVE_SESSIONS.pop(name, None)
     entry = NETWORK_SERVERS.get(name)
     if entry:
         _, server, thread, sockets, stopping, stop_lock, stopped = entry
@@ -232,7 +246,7 @@ def stop_listener(name):
 
 def start_listener(name, target, config):
     from waitress import wasyncore
-    host, port = target
+    host, port, public_host, public_port = target
     sockets = {}
     def factory(application, **kwargs):
         return create_server(application, map=sockets, **kwargs)
@@ -240,7 +254,7 @@ def start_listener(name, target, config):
         server = factory(muse_only, host=host, port=port, threads=2,
                          max_request_body_size=MUSE_REQUEST_LIMIT, connection_limit=32, channel_timeout=30)
     else:
-        server = create_mobile(app, host, factory, config)
+        server = create_mobile(app, host, factory, config, port=port)
     stopping = threading.Event()
     stop_lock = threading.Lock()
     stopped = threading.Event()
@@ -258,14 +272,23 @@ def start_listener(name, target, config):
     thread = threading.Thread(target=run, daemon=True)
     NETWORK_SERVERS[name] = (target, server, thread, sockets, stopping, stop_lock, stopped)
     thread.start()
-    url = f"http://{host}:{port}" + ("/mobile/" if name == "mobile" else "")
+    url = f"http://{host}:{server.effective_port}"
+    try:
+        if public_host:
+            process, url = network_serve.start(public_host, public_port, url,
+                                               "/api/muse/status" if name == "muse" else "/mobile/")
+            SERVE_SESSIONS[name] = process
+    except BaseException:
+        stop_listener(name)
+        raise
+    url += "/mobile/" if name == "mobile" else ""
     app.config["EXTERNAL_API_URL" if name == "muse" else "MOBILE_URL"] = url
     print(f"{'Muse API' if name == 'muse' else 'Mobile Viewer'}: {url}")
 
 
 def reconcile_listeners(targets, config):
     for name, entry in list(NETWORK_SERVERS.items()):
-        if targets.get(name) != entry[0] or not entry[2].is_alive():
+        if targets.get(name) != entry[0] or not entry[2].is_alive() or (name in SERVE_SESSIONS and SERVE_SESSIONS[name].poll() is not None):
             stop_listener(name)
     for name, target in targets.items():
         if name not in NETWORK_SERVERS:
@@ -325,24 +348,30 @@ def app_settings():
             data["mobile_password_hash"] = generate_password_hash(password)
         proposed = {**DEFAULT_CONFIG, **disk, **data}
         try:
-            host = tailscale_ipv4() if proposed["tailscale"] else None
+            host = network_serve.hostname() if proposed["tailscale"] else None
             targets = listener_targets(proposed, host)
-            if len(set(targets.values())) != len(targets):
+            if len({target[3] for target in targets.values()}) != len(targets):
                 raise ValueError("APIの待ち受けアドレスが重複しています。")
             local_ports = {CONFIG["port"], proposed["port"]}
             if disk.get("rikai_mode", "local") == "local":
                 local_ports.add(disk.get("rikai_port", 53843))
-            if any(addr == "127.0.0.1" and port in local_ports for addr, port in targets.values()):
+            if any(addr == "127.0.0.1" and port in local_ports for addr, port, _, _ in targets.values()):
                 raise ValueError("ローカルポートが重複しています。")
-            old_targets = {name: entry[0] for name, entry in NETWORK_SERVERS.items() if entry[2].is_alive()}
+            old_targets = {name: entry[0] for name, entry in NETWORK_SERVERS.items() if entry[2].is_alive() and (name not in SERVE_SESSIONS or SERVE_SESSIONS[name].poll() is None)}
+            if host:
+                serve_config = network_serve.query('serve', 'status', '--json')
+                owned_ports = {target[3] for name, target in old_targets.items() if name in SERVE_SESSIONS}
+                for target in targets.values():
+                    if target[3] not in owned_ports and network_serve.occupied(serve_config, target[3]):
+                        raise ValueError(f"Tailscale Serveポート {target[3]} は使用中です。")
             old_rules = None
             try:
                 # Stop only changed listeners. Actual bind checks the address and port.
                 for name, entry in list(NETWORK_SERVERS.items()):
-                    if targets.get(name) != entry[0] or not entry[2].is_alive():
+                    if targets.get(name) != entry[0] or not entry[2].is_alive() or (name in SERVE_SESSIONS and SERVE_SESSIONS[name].poll() is not None):
                         stop_listener(name)
                 if targets != old_targets or proposed["tailscale"] != CONFIG["tailscale"]:
-                    old_rules = network_firewall.configure(proposed, host)
+                    old_rules = network_firewall.configure({**proposed, "tailscale": False}, None)
                 reconcile_listeners(targets, proposed)
                 write_config(proposed)
             except Exception as failure:
@@ -1512,7 +1541,9 @@ if __name__ == "__main__":
         if os.environ.get("PROMPTORIA_UPDATE_RESTART") != "1":
             threading.Thread(target=open_browser_when_ready, daemon=True).start()
         try:
-            host = tailscale_ipv4() if CONFIG["tailscale"] else None
+            host = network_serve.hostname() if CONFIG["tailscale"] else None
+            from routes import network_firewall
+            network_firewall.configure({**CONFIG, "tailscale": False}, None)
             for name, target in listener_targets(CONFIG, host).items():
                 try:
                     start_listener(name, target, CONFIG)

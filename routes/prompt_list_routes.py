@@ -438,6 +438,7 @@ def replace_image(images, item):
 def worker(app, job, p, tasks, forge_lock):
     global ACTIVE
     with app.app_context():
+        job['started_at']=time.time()
         jp=root()/'job.json'; cfg=app.config['APP_CONFIG']; base=cfg['forge_server_url'].rstrip('/')
         try:
             for index, row, seed in tasks:
@@ -460,15 +461,20 @@ def worker(app, job, p, tasks, forge_lock):
                 iid=uuid.uuid4().hex
                 rel=find_output(folder,before,raw)
                 with LOCK:
-                    path,latest=project(p['id'])
-                    latest['images']=replace_image(latest['images'],dict(id=iid,prompt_id=row['id'],seed=seed,path=rel,output_root=str(folder)))
-                    write(path,latest)
-                    job['completed']+=1; job['last_completed']=dict(prompt_index=index,seed=seed,image_id=iid); write(jp,job)
+                    if p['id'] is not None:
+                        path,latest=project(p['id'])
+                        latest['images']=replace_image(latest['images'],dict(id=iid,prompt_id=row['id'],seed=seed,path=rel,output_root=str(folder)))
+                        write(path,latest)
+                    else:
+                        job['single_image']=dict(id=iid,path=rel,output_root=str(folder))
+                    job['completed']+=1; job['last_completed']=dict(prompt_index=index,seed=seed,image_id=iid)
+                    write(jp,job)
             job['status']='cancelled' if job['cancel'] else 'completed'
         except Exception as e:
             job['status']='failed'; job['error']=str(e)[:500]
         finally:
             with LOCK:
+                job['elapsed_seconds']=max(0,time.time()-job['started_at'])
                 write(jp,job); write(root()/('j-'+job['job_id']+'.json'),job)
                 for old in sorted(root().glob('j-*.json'),key=lambda x:x.stat().st_mtime,reverse=True)[100:]: old.unlink()
                 ACTIVE=None; forge_lock.release()
@@ -513,6 +519,92 @@ def generate(pid):
         return jsonify(job),202
 
 
+@bp.post('/api/muse/generate')
+def generate_single():
+    global ACTIVE
+    with LOCK:
+        muse=auth('generate'); d=body(); rid=ident(d.get('request_id'))
+        if set(d)-{'request_id','positive','negative','settings'}: fail('Unknown field')
+        ledger=root()/'requests.json'; day=datetime.date.today().isoformat(); history=read(ledger,{'day':day,'ids':{},'count':0})
+        if history['day']!=day: history={'day':day,'ids':{},'count':0}
+        if rid in history['ids']: return jsonify(job_id=history['ids'][rid],duplicate=True)
+        if ACTIVE: fail('Generation running',409)
+        row=prompts([{'positive':d.get('positive',''),'negative':d.get('negative','')}])[0]
+        if not row['positive'].strip(): fail('Nonempty prompt required')
+        s=settings(d.get('settings',{}))
+        if len(s['seeds'])!=1: fail('Exactly one seed required')
+        if len(history['ids'])>=1000 or (muse and history['count']+1>500): fail('Daily limit',429)
+        try: disk()
+        except RuntimeError as e: fail(str(e),507)
+        lock=current_app.config['FORGE_GENERATION_LOCK']
+        if not lock.acquire(False): fail('Forge Neo busy',409)
+        job=dict(job_id=uuid.uuid4().hex,project_id=None,status='running',total=1,completed=0,cancel=False,muse=muse)
+        try:
+            history['ids'][rid]=job['job_id']; history['count']+=int(muse); write(ledger,history); write(root()/'job.json',job); ACTIVE=job
+            threading.Thread(target=worker,args=(current_app._get_current_object(),job,{'id':None,'settings':s},[(1,row,s['seeds'][0])],lock),daemon=True).start()
+        except Exception:
+            ACTIVE=None; lock.release(); raise
+        return jsonify(job),202
+
+
+def forge_status_snapshot():
+    base = current_app.config['APP_CONFIG']['forge_server_url'].rstrip('/')
+    try:
+        with requests.get(base+'/sdapi/v1/progress', params={'skip_current_image':'true'}, timeout=3) as response:
+            response.raise_for_status()
+            data = response.json()
+        state = data.get('state', {})
+        return dict(online=True, busy=bool(state.get('job') or state.get('job_count')), progress=data.get('progress'), eta_seconds=data.get('eta_relative'), step=state.get('sampling_step'), total_steps=state.get('sampling_steps'))
+    except (requests.RequestException, ValueError, AttributeError):
+        return dict(online=False, busy=None, progress=None, eta_seconds=None, step=None, total_steps=None)
+
+
+@bp.get('/api/muse/status')
+def muse_status():
+    from routes import lora_training
+    with LOCK:
+        auth('read')
+        job = copy.deepcopy(ACTIVE or read(root()/'job.json'))
+        if job and not ACTIVE and job['status']=='running':
+            job['status']='failed'
+        generation = None
+        if job:
+            generation = {k:job.get(k) for k in ('job_id','project_id','status','total','completed','current','last_completed')}
+            generation['remaining'] = max(0, job['total']-job['completed'])
+            generation['elapsed_seconds'] = (max(0, time.time()-job['started_at']) if job['status']=='running' else job.get('elapsed_seconds')) if 'started_at' in job else None
+        projects = []
+        for path in sorted(root().glob('p-*.json')):
+            p = read(path)
+            expected = {(row['id'], seed) for row in p['prompts'] for seed in p['settings']['seeds']}
+            completed = len(expected & {(im['prompt_id'], im['seed']) for im in p['images']})
+            projects.append(dict(id=p['id'], title=p['title'], prompts=len(p['prompts']), total=len(expected), completed=completed, remaining=len(expected)-completed, progress=completed/len(expected) if expected else None))
+    forge = forge_status_snapshot()
+    forge['checkpoint'] = None
+    if forge['online']:
+        try:
+            with requests.get(current_app.config['APP_CONFIG']['forge_server_url'].rstrip('/')+'/sdapi/v1/options', timeout=3) as response:
+                response.raise_for_status()
+                forge['checkpoint'] = response.json().get('sd_model_checkpoint')
+        except (requests.RequestException, ValueError, AttributeError):
+            pass
+    training_job = lora_training.snapshot()
+    series = lora_training.points(training_job)
+    state = training_job['state']
+    if series and state in ('queued','preparing','running'):
+        state = 'running'
+    elapsed = int(time.monotonic()-training_job['started']) if training_job['state'] in lora_training.ACTIVE and 'started' in training_job else training_job.get('elapsed',0)
+    step = series[-1][0] if series else 0
+    total = training_job.get('total',0)
+    training = dict(state=state, name=training_job.get('name'), step=step, total=total, loss=series[-1][1] if series else None, elapsed_seconds=elapsed, progress=min(1,step/total) if total and series else None, eta_seconds=max(0,elapsed*(total-step)/step) if state=='running' and step and total else None, epoch=None)
+    base = current_app.config['APP_CONFIG']['llama_server_url'].rstrip('/')
+    try:
+        with requests.get(base+'/health', timeout=3) as response:
+            rikai = dict(online=response.ok)
+    except requests.RequestException:
+        rikai = dict(online=False)
+    return no_cache(dict(generation=generation, projects=projects, forge=forge, training=training, gpu=lora_training.gpu_status(), rikai=rikai))
+
+
 @bp.get('/api/muse/jobs/<jid>')
 def status(jid):
     with LOCK:
@@ -538,19 +630,25 @@ def image(name):
     if not re.fullmatch('[a-f0-9]{32}\\.(png|jpg)',name): fail('Invalid image',404)
     iid=name.split('.')[0]
     with LOCK:
-        for project_path in root().glob('p-*.json'):
-            for item in read(project_path)['images']:
-                if item['id'] != iid or 'path' not in item:
-                    continue
-                configured=current_app.config['APP_CONFIG'].get('viewer_output_dir')
-                if not configured: fail('Output folder not configured',404)
-                folder=Path(configured).resolve()
-                if str(folder)!=item.get('output_root'): fail('Output folder changed',404)
-                path=(folder/item['path']).resolve()
-                if not path.is_relative_to(folder) or not path.is_file(): fail('Image not found',404)
-                if name.endswith('.jpg'):
-                    with Image.open(path) as im:
-                        im.thumbnail((240,240)); buf=io.BytesIO(); im.convert('RGB').save(buf,'JPEG',quality=80); buf.seek(0)
-                    return send_file(buf,mimetype='image/jpeg')
-                return send_file(path,conditional=True)
+        def image_items():
+            for project_path in root().glob('p-*.json'):
+                yield from read(project_path)['images']
+            for job_path in [root()/'job.json', *root().glob('j-*.json')]:
+                job=read(job_path)
+                if job and job.get('project_id') is None and job.get('single_image'):
+                    yield job['single_image']
+        for item in image_items():
+            if item['id'] != iid or 'path' not in item:
+                continue
+            configured=current_app.config['APP_CONFIG'].get('viewer_output_dir')
+            if not configured: fail('Output folder not configured',404)
+            folder=Path(configured).resolve()
+            if str(folder)!=item.get('output_root'): fail('Output folder changed',404)
+            path=(folder/item['path']).resolve()
+            if not path.is_relative_to(folder) or not path.is_file(): fail('Image not found',404)
+            if name.endswith('.jpg'):
+                with Image.open(path) as im:
+                    im.thumbnail((240,240)); buf=io.BytesIO(); im.convert('RGB').save(buf,'JPEG',quality=80); buf.seek(0)
+                return send_file(buf,mimetype='image/jpeg')
+            return send_file(path,conditional=True)
     return send_from_directory(root()/'images',name)
