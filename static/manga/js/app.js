@@ -1,7 +1,8 @@
-import { layerEditor } from './layers.js';
+import { pageImageEditor, exportPageImages } from './page_images.js';
+import { layerEditor, paintLayers } from './layers.js';
 import { api } from './api.js';
 import { mini } from './layout.js';
-import { draw, position } from './canvas.js';
+import { draw, position, bounds, overlay } from './canvas.js';
 const $ = id => document.getElementById(id);
 let state, selected = null, dirty = false, busy = false;
 const keys = ['positive', 'negative', 'size', 'steps', 'cfg_scale', 'seed', 'sampler_name', 'scheduler', 'checkpoint', 'loras'];
@@ -59,9 +60,94 @@ const editor = layerEditor(api, action, () => state, () => state?.panels.find(p 
     state = s;
     render();
 }, status, () => dirty);
+let pageLayerActive = false;
+const pageControls = $('layerControls').cloneNode(true);
+pageControls.id = 'page_layerControls';
+for (const el of pageControls.querySelectorAll('[id]')) el.id = 'page_' + el.id;
+$('pageLayerEditor').append(pageControls);
+const pageEditor = layerEditor(api, action, () => state, () => ({id:'page',layers:state?.page_layers || []}), s => {
+    state=s; pageImages.clearSelection(); pageLayerActive=true; render();
+}, status, () => dirty || editor.isDirty(), true);
+const pageImages = pageImageEditor(api, imageAction, () => state, s => { state = s; }, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()), renderImageOnly, () => { pageLayerActive=false; });
+const backgroundRows = [];
+const backgroundEditor = BackgroundEditor.create({rows:backgroundRows,single:true,rectangle:true,
+    options:()=>({blur:'0',shrink:'0',white:'0'}),
+    async onApply(row,blob) {
+        const form=new FormData();
+        form.append('revision',row.revision);
+        form.append('image',blob,'foreground.png');
+        const r=await fetch('/api/muse/manga/page-images',{method:'POST',body:form});
+        const d=await r.json(); if(!r.ok)throw Error(d.error||r.status);
+        state=d; pageImages.select(d.page_images.at(-1).id); render();
+    }
+});
+$('applyEdit').textContent='自由配置画像に追加';
+$('preview').addEventListener('close',()=>{backgroundRows.length=0;});
+async function openBackground(source,url) {
+    if(!source?.image || busy || dirty || editor.isDirty() || pageEditor.isDirty()) return;
+    await action(async()=>{
+        const revision=state.revision;
+        const r=await fetch(url,{cache:'no-store'});
+        if(!r.ok)throw Error('画像取得に失敗しました。');
+        const row={file:new File([await r.blob()],'画像.png',{type:'image/png'}),revision};
+        backgroundRows.splice(0,backgroundRows.length,row);
+        await backgroundEditor.open(row);
+    });
+}
+$('panelRemoveBackground').onclick=()=>openBackground(state.panels.find(p=>p.id===selected),`/api/muse/manga/panels/${selected}/image`);
+$('pageRemoveBackground').onclick=()=>{const p=pageImages.current();if(p)openBackground(p,`/api/muse/manga/page-images/${p.id}`);};
+const cropDialog=$('cropDialog'), cropCanvas=$('cropCanvas'), cropCtx=cropCanvas.getContext('2d');
+let cropSource, cropImg, cropDrag;
+const cropFields=['cropX','cropY','cropW','cropH'];
+function cropBox(){return cropFields.map(k=>Number($(k).value));}
+function setCropBox(box){cropFields.forEach((k,i)=>$(k).value=box[i]);paintCrop();}
+function validCrop(){
+    const [x,y,w,h]=cropBox();
+    return cropImg && [x,y,w,h].every(Number.isInteger) && x>=0 && y>=0 && w>0 && h>0 && x+w<=cropImg.naturalWidth && y+h<=cropImg.naturalHeight && ($('cropShape').value!=='circle'||w===h);
+}
+function paintCrop(){
+    if(!cropImg)return;
+    const cw=cropCanvas.width,ch=cropCanvas.height;
+    cropCtx.clearRect(0,0,cw,ch);cropCtx.drawImage(cropImg,0,0,cw,ch);
+    $('cropApply').disabled=!validCrop();
+    if(!validCrop())return;
+    const [x,y,w,h]=cropBox().map((v,i)=>v*(i%2?ch/cropImg.naturalHeight:cw/cropImg.naturalWidth));
+    cropCtx.save();cropCtx.beginPath();cropCtx.rect(0,0,cw,ch);
+    if($('cropShape').value==='rectangle')cropCtx.rect(x,y,w,h);
+    else {cropCtx.moveTo(x+w,y+h/2);cropCtx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);}
+    cropCtx.fillStyle='rgba(0,0,0,.55)';cropCtx.fill('evenodd');cropCtx.restore();
+}
+async function openCrop(source,kind,url){
+    if(!source?.image||busy||dirty||editor.isDirty()||pageEditor.isDirty())return;
+    await action(async()=>{
+        const revision=state.revision;
+        const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('画像取得に失敗しました。');
+        const objectUrl=URL.createObjectURL(await r.blob());
+        const img=new Image();try{img.src=objectUrl;await img.decode();}finally{URL.revokeObjectURL(objectUrl);}
+        cropImg=img;cropSource={revision,source:kind,id:source.id};
+        const w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,800/Math.max(w,h));
+        cropCanvas.width=Math.max(1,Math.round(w*k));cropCanvas.height=Math.max(1,Math.round(h*k));
+        $('cropShape').value='circle';const size=Math.min(w,h);
+        setCropBox([Math.floor((w-size)/2),Math.floor((h-size)/2),size,size]);cropDialog.showModal();
+    });
+}
+function cropPoint(e){const r=cropCanvas.getBoundingClientRect();return [Math.max(0,Math.min(cropImg.naturalWidth,Math.round((e.clientX-r.left)/r.width*cropImg.naturalWidth))),Math.max(0,Math.min(cropImg.naturalHeight,Math.round((e.clientY-r.top)/r.height*cropImg.naturalHeight)))];}
+cropCanvas.onpointerdown=e=>{if(e.button!==0)return;cropDrag=cropPoint(e);cropCanvas.setPointerCapture(e.pointerId);};
+cropCanvas.onpointermove=e=>{if(!cropDrag)return;const [a,b]=cropDrag,[x,y]=cropPoint(e);let w=Math.abs(x-a),h=Math.abs(y-b);if($('cropShape').value==='circle')w=h=Math.min(w,h);if(w&&h)setCropBox([x<a?a-w:a,y<b?b-h:b,w,h]);};
+cropCanvas.onpointerup=cropCanvas.onpointercancel=()=>{cropDrag=null;};
+$('cropShape').onchange=()=>{const [x,y,w,h]=cropBox();if($('cropShape').value==='circle')setCropBox([x,y,Math.min(w,h),Math.min(w,h)]);else paintCrop();};
+for(const k of cropFields)$(k).oninput=paintCrop;
+$('cropClose').onclick=()=>cropDialog.close();
+cropDialog.addEventListener('close',()=>{cropImg=null;cropDrag=null;});
+$('cropApply').onclick=()=>{if(!validCrop())return;action(async()=>{
+    state=await api('/crop','POST',{...cropSource,shape:$('cropShape').value,box:cropBox()});
+    cropDialog.close();pageImages.select(state.page_images.at(-1).id);render();
+});};
+$('panelCrop').onclick=()=>openCrop(state.panels.find(p=>p.id===selected),'panel',`/api/muse/manga/panels/${selected}/image`);
+$('pageCrop').onclick=()=>{const p=pageImages.current();if(p)openCrop(p,'page-image',`/api/muse/manga/page-images/${p.id}`);};
 function render() {
     if (!state.panels.some(p => p.id === selected)) selected = state.panels[0]?.id;
-    draw($('page'), state, selected, choose, upload, transform, editor, () => !busy && !dirty && !editor.isDirty());
+    draw($('page'), state, selected, choose, upload, transform, editor, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()));
     const p = state.panels.find(p => p.id === selected);
     $('fields').disabled = !p;
     $('panelTitle').textContent = p ? `コマ ${state.panels.indexOf(p) + 1} の設定` : 'コマ設定';
@@ -80,16 +166,22 @@ function render() {
     const t = p?.transform || { scale: 1, x: 0, y: 0 };
     $('scale').value = Math.log10(t.scale);
     $('scaleValue').value = t.scale.toFixed(2);
-    for (const k of ['scale', 'deleteImage', 'resetImage']) $(k).disabled = !p?.image;
+    for (const k of ['scale', 'deleteImage', 'resetImage', 'panelRemoveBackground', 'panelCrop', 'panelImageVisibility']) $(k).disabled = !p?.image;
+    const hidden = p?.image?.visible === false;
+    $('panelImageVisibility').textContent = hidden ? '👁̸' : '👁';
+    $('panelImageVisibility').title = $('panelImageVisibility').ariaLabel = hidden ? '表示' : '非表示';
     editor.render();
+    pageEditor.render();
     renderImageOnly();
 }
 function discard() {
-    return !(dirty || editor.isDirty()) || confirm('未反映の変更を破棄しますか？');
+    return !(dirty || (editor.isDirty() || pageEditor.isDirty())) || confirm('未反映の変更を破棄しますか？');
 }
 function choose(id) {
     if (busy || !discard()) return false;
-    if (id !== selected) {
+    if (id !== selected || pageImages.hasSelection() || pageLayerActive) {
+        pageImages.clearSelection();
+        pageLayerActive=false;
         selected = id;
         render();
     }
@@ -118,7 +210,7 @@ async function apply() {
     render();
 }
 $('apply').onclick = () => action(async () => {
-    if (editor.isDirty()) {
+    if ((editor.isDirty() || pageEditor.isDirty())) {
         status('先に文字設定を反映してください');
         return;
     }
@@ -126,7 +218,7 @@ $('apply').onclick = () => action(async () => {
     status('反映しました');
 });
 window.addEventListener('beforeunload', e => {
-    if (dirty || editor.isDirty() || (state && state.saved_revision !== state.revision)) {
+    if (backgroundEditor.dirty || dirty || (editor.isDirty() || pageEditor.isDirty()) || (state && state.saved_revision !== state.revision)) {
         e.preventDefault();
         e.returnValue = '';
     }
@@ -145,6 +237,7 @@ await action(async () => {
     }
     state = await api('/state');
     await editor.loadFonts();
+    await pageEditor.loadFonts();
     for (const l of d.templates) {
         const b = document.createElement('button');
         b.append(mini(l), document.createTextNode(l.label));
@@ -159,7 +252,7 @@ await action(async () => {
     render();
 });
 setInterval(() => {
-    if (!state || dirty || editor.isDirty() || busy || document.getElementById('projectDialog').open) return;
+    if (!state || dirty || (editor.isDirty() || pageEditor.isDirty()) || busy || $('preview').open || cropDialog.open || document.getElementById('projectDialog').open) return;
     action(async () => {
         const s = await api('/state');
         if (!dirty && s.revision !== state.revision) {
@@ -172,7 +265,7 @@ setInterval(() => {
 }, 2000);
 
 function imageAction(fn) {
-    if (editor.isDirty()) {
+    if ((editor.isDirty() || pageEditor.isDirty())) {
         status('先に文字設定を反映してください');
         return;
     }
@@ -188,11 +281,55 @@ function imageAction(fn) {
     });
 }
 function renderImageOnly() {
-    draw($('page'), state, selected, choose, upload, transform, editor, () => !busy && !dirty && !editor.isDirty());
+    const free = pageImages.hasSelection();
+    if (!state.page_layers?.length) pageLayerActive=false;
+    $('panelEditor').hidden = free || pageLayerActive;
+    $('pageLayerEditor').hidden = !pageLayerActive;
+    $('pageImageEditor').hidden = !free;
+    draw($('page'), state, free || pageLayerActive ? null : selected, choose, upload, transform, editor, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()));
+    pageImages.render();
+    renderPageLayers();
     const t = state.panels.find(p => p.id === selected)?.transform || { scale: 1 };
     $('scale').value = Math.log10(t.scale);
     $('scaleValue').value = t.scale.toFixed(2);
 }
+function selectPageLayer(id) {
+    if (busy || dirty || editor.isDirty() || pageEditor.isDirty()) return false;
+    pageImages.clearSelection(); pageLayerActive=true;
+    return pageEditor.select(id);
+}
+pageEditor.onSelection(() => { if(state) renderImageOnly(); });
+for (const [id,type] of [['pageTextAdd','text'],['pageBalloonAdd','balloon']]) $(id).onclick=()=>{
+    if (!busy && !dirty && !editor.isDirty() && !pageEditor.isDirty()) pageEditor.add(type);
+};
+$('pageLayerList').onchange=()=>{if(!selectPageLayer($('pageLayerList').value)) renderPageLayers();};
+function renderPageLayers() {
+    const page=$('page'), w=page.offsetWidth,h=page.offsetHeight;
+    const all=state.page_layers || [], list=$('pageLayerList');
+    list.replaceChildren(...all.map(l=>new Option(l.type==='text'?l.text||'文字':l.balloonType,l.id)));
+    list.value=pageLayerActive?pageEditor.selected()||'':'';
+    for(const el of page.querySelectorAll('.page-free-layer')) if(!all.some(l=>l.id===el.dataset.layerId)) el.remove();
+    for(const l of all){
+        let el=[...page.querySelectorAll('.page-free-layer')].find(e=>e.dataset.layerId===l.id);
+        if(!el){el=document.createElement('div');el.className='page-free-layer';el.dataset.layerId=l.id;el.append(document.createElement('canvas'),document.createElement('div'));page.append(el);}
+        el.style.display = l.visible === false ? 'none' : '';
+        const [c,hit]=el.children;
+        Object.assign(el.style,{left:`${-page.clientLeft}px`,top:`${-page.clientTop}px`,width:`${w}px`,height:`${h}px`,zIndex:10+state.page_order.indexOf(l.id)});
+        const paint=v=>{paintLayers(c,{layers:[v]});const [bw,bh]=bounds(v,w,h);Object.assign(hit.style,{left:`${v.x*w-bw/2}px`,top:`${v.y*h-bh/2}px`,width:`${bw}px`,height:`${bh}px`});overlay(el,null,pageLayerActive&&pageEditor.selected()===v.id?v:null);};
+        hit.className='page-layer-hit';paint(l);
+        el.onpointerdown=e=>{
+            if(e.button!==0 || !selectPageLayer(l.id))return;
+            e.preventDefault();const sx=e.clientX,sy=e.clientY,mode=e.target.dataset.handle;let next=null;
+            el.setPointerCapture(e.pointerId);
+            const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+            el.onpointermove=ev=>{const dx=ev.clientX-sx,dy=ev.clientY-sy;if(Math.hypot(dx,dy)<3&&!next)return;
+                next=mode==='tail'?{tailX:clamp(l.tailX+dx/w,-1,1),tailY:clamp(l.tailY+dy/h,-1,1)}:mode==='resize'?(l.type==='balloon'?{width:clamp(l.width+2*dx/w,.05,1),height:clamp(l.height+2*dy/h,.05,1)}:{fontSize:clamp(l.fontSize*(1+2*dx/Math.max(1,bounds(l,w,h)[0])),.01,.25)}):{x:clamp(l.x+dx/w,0,1),y:clamp(l.y+dy/h,0,1)};paint({...l,...next});};
+            const finish=cancel=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;if(next&&!cancel)pageEditor.patch(l.id,next);paint(l);};
+            el.onpointerup=()=>finish(false);el.onpointercancel=()=>finish(true);
+        };
+    }
+}
+
 function upload(id, file) {
     if (id !== selected && !discard()) return;
     if (id !== selected) dirty = false;
@@ -204,6 +341,8 @@ function upload(id, file) {
         const d = await r.json();
         if (!r.ok) throw Error(d.error || r.status);
         state = d;
+        pageImages.clearSelection();
+        pageLayerActive=false;
         selected = id;
     });
 }
@@ -223,6 +362,7 @@ $('deleteImage').onclick = () => {
         state = await api('/panels/' + selected + '/image', 'DELETE', { revision: state.revision });
     });
 };
+$('panelImageVisibility').onclick = () => { const p = state.panels.find(p => p.id === selected); if (p?.image) transform(p.id, {visible:p.image.visible === false}); };
 $('resetImage').onclick = () => transform(selected, { scale: 1, x: 0, y: 0 });
 $('scale').oninput = () => {
     $('scaleValue').value = Math.pow(10, Number($('scale').value)).toFixed(2);
@@ -246,7 +386,7 @@ $('catalog').onclick = () => action(async () => {
     status(d.catalogs_complete ? '生成設定一覧を取得しました' : '一部の生成設定一覧を取得できませんでした');
 });
 $('generate').onclick = () => action(async () => {
-    if (!selected || editor.isDirty()) return;
+    if (!selected || (editor.isDirty() || pageEditor.isDirty())) return;
     if (dirty) await apply();
     const id = selected;
     const request_id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
@@ -280,7 +420,7 @@ function showPlan(id, plan, labels) {
     }
 }
 $('generateAll').onclick = () => action(async () => {
-    if (!state || editor.isDirty() || !confirm('全コマの画像を生成しますか？成功したコマの画像は差し替わります。')) return;
+    if (!state || (editor.isDirty() || pageEditor.isDirty()) || !confirm('全コマの画像を生成しますか？成功したコマの画像は差し替わります。')) return;
     if (dirty) await apply();
     const request_id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
     let j = await api('/generate', 'POST', { revision: state.revision, request_id });
@@ -311,7 +451,7 @@ window.addEventListener('resize', () => {
 });
 
 function projectClean() {
-    if (dirty || editor.isDirty()) {
+    if (dirty || (editor.isDirty() || pageEditor.isDirty())) {
         status('先に未反映の設定を反映してください');
         return false;
     }
@@ -383,7 +523,7 @@ async function exportBlob(width, height) {
             ctx.clip();
             ctx.fillStyle = '#eee';
             ctx.fillRect(0, 0, iw, ih);
-            if (p.image) {
+            if (p.image && p.image.visible !== false) {
                 const img = [...page.children].find(b => b.dataset.pid === p.id)?.querySelector('img');
                 if (!img) throw Error('画像が見つかりません');
                 await img.decode();
@@ -393,6 +533,7 @@ async function exportBlob(width, height) {
             renderLayers(ctx, p, iw, ih);
             ctx.restore();
         }
+        await exportPageImages(ctx, state, width, height);
         return await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(Error('PNG出力失敗')), 'image/png'));
     } finally {
         out.width = out.height = 0;

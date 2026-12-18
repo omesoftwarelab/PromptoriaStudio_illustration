@@ -6,7 +6,7 @@ export function layerValue(l, w, h) {
     return v;
 }
 export function renderLayers(ctx, p, w, h) {
-    for (const l of p.layers || []) window.EditorCanvas.drawLayer(ctx, layerValue(l, w, h));
+    for (const l of p.layers || []) if (l.visible !== false) window.EditorCanvas.drawLayer(ctx, layerValue(l, w, h));
 }
 export function paintLayers(canvas, p) {
     const r = canvas.parentElement.getBoundingClientRect();
@@ -19,8 +19,8 @@ export function paintLayers(canvas, p) {
     ctx.clearRect(0, 0, w, h);
     renderLayers(ctx, p, w, h);
 }
-export function layerEditor(api, action, getState, getPanel, update, status, isDirty) {
-    const $ = id => document.getElementById(id);
+export function layerEditor(api, action, getState, getPanel, update, status, isDirty, pageMode = false) {
+    const $ = id => document.getElementById(pageMode ? "page_" + id : id);
     let onSelection = null, selected = null, fonts = [], panelId = null, edited = false;
     const list = $('layerList'), props = $('layerProperties');
     function current() {
@@ -47,14 +47,16 @@ export function layerEditor(api, action, getState, getPanel, update, status, isD
         props.replaceChildren();
         const l = current();
         edited = false;
-        for (const id of ['layerApply', 'layerDelete', 'layerUp', 'layerDown']) $(id).disabled = !l;
+        for (const id of ['layerApply', 'layerDelete', 'layerUp', 'layerDown', 'layerVisibility']) $(id).disabled = !l;
+        $('layerVisibility').textContent = l?.visible === false ? '👁̸' : '👁';
+        $('layerVisibility').title = $('layerVisibility').ariaLabel = l?.visible === false ? '表示' : '非表示';
         if (!l) return;
         const labels = { text: '文字', x: '中心 X (0–1)', y: '中心 Y (0–1)', fontFamily: 'フォント', fontSize: '文字サイズ (短辺比)', writingMode: '文字方向', color: '文字色', strokeColor: '縁・枠線色', strokeWidth: '縁・枠線幅 (短辺比)', balloonType: '形状', width: '幅 (コマ比)', height: '高さ (コマ比)', fillColor: '背景色', hasTail: 'しっぽ', tailX: 'しっぽ X (中心から)', tailY: 'しっぽ Y (中心から)' };
         const choices = { fontFamily: ['sans-serif', 'serif', 'monospace', ...fonts], writingMode: ['horizontal', 'vertical'], balloonType: ['ellipse', 'roundRect', 'rect', 'cloud', 'thought', 'burst'] };
         for (const [k, v] of Object.entries(l)) {
             if (!labels[k]) continue;
             const label = document.createElement('label');
-            label.textContent = labels[k];
+            label.textContent = pageMode ? labels[k].replace('コマ比','ページ比') : labels[k];
             let input;
             if (choices[k]) {
                 input = document.createElement('select');
@@ -85,9 +87,9 @@ export function layerEditor(api, action, getState, getPanel, update, status, isD
         action(async () => {
             const p = getPanel();
             if (!p) return;
-            const s = await api('/panels/' + p.id + '/layers' + suffix, method, { revision: getState().revision, ...data });
+            const s = await api((pageMode ? '/page-layers' : '/panels/' + p.id + '/layers') + suffix, method, { revision: getState().revision, ...data });
             edited = false;
-            if (method === 'POST') selected = s.panels.find(x => x.id === p.id)?.layers.at(-1)?.id;
+            if (method === 'POST') selected = pageMode ? s.page_layers.at(-1)?.id : s.panels.find(x => x.id === p.id)?.layers.at(-1)?.id;
             update(s);
             status('文字・吹き出しを反映しました');
         });
@@ -110,10 +112,19 @@ export function layerEditor(api, action, getState, getPanel, update, status, isD
         for (const input of props.querySelectorAll('[data-key]')) patch[input.dataset.key] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
         mutate('PATCH', '/' + l.id, { layer: patch });
     };
+    $('layerVisibility').onclick = () => { const l = current(); if (l && (!edited || confirm('未反映の文字設定を破棄しますか？'))) mutate('PATCH', '/' + l.id, {layer:{visible:l.visible === false}}); };
     $('layerDelete').onclick = () => {
         if (current() && confirm('このレイヤーを削除しますか？')) mutate('DELETE', '/' + selected, {});
     };
     function reorder(delta) {
+        if (pageMode) {
+            if (!safe() || edited) return;
+            const order = [...getState().page_order], i = order.indexOf(selected), j = i + delta;
+            if (i < 0 || j < 0 || j >= order.length) return;
+            [order[i], order[j]] = [order[j], order[i]];
+            action(async () => update(await api('/page-order', 'PUT', {revision:getState().revision, order})));
+            return;
+        }
         const layers = [...(getPanel()?.layers || [])], i = layers.findIndex(l => l.id === selected), j = i + delta;
         if (i < 0 || j < 0 || j >= layers.length) return;
         [layers[i], layers[j]] = [layers[j], layers[i]];
@@ -135,7 +146,7 @@ export function layerEditor(api, action, getState, getPanel, update, status, isD
         }
     }
     return {        
-render, loadFonts, isDirty: () => edited, selected: () => selected, onSelection: fn => onSelection = fn, select(id) {
+render, loadFonts, add: type => mutate('POST', '', {layer:type === 'text' ? {type,text:'セリフ',strokeWidth:0} : {type}}), isDirty: () => edited, selected: () => selected, onSelection: fn => onSelection = fn, select(id) {
             if (edited || !safe()) return false;
             selected = id;
             list.value = id || '';

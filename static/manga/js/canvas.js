@@ -4,16 +4,16 @@ export function position(img, t) {
     img.style.transform = `translate(${t.x * 100}%,${t.y * 100}%) scale(${t.scale})`;
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-function bounds(l, w, h) {
+export function bounds(l, w, h) {
     if (l.type === 'balloon') return [l.width * w, l.height * h];
     const c = document.createElement('canvas'), ctx = c.getContext('2d'), v = layerValue(l, w, h);
     ctx.font = `${v.fontSize}px ${v.fontFamily}`;
     const lines = l.text.split('\n');
     return l.writingMode === 'vertical' ? [v.fontSize * 1.3 * lines.length, v.fontSize * 1.2 * Math.max(1, ...lines.map(x => Array.from(x).length))] : [Math.max(v.fontSize, ...lines.map(x => ctx.measureText(x).width)), v.fontSize * 1.3 * lines.length];
 }
-function overlay(b, p, l) {
+export function overlay(b, p, l) {
     b.querySelector('.layer-selection')?.remove();
-    if (!l) return;
+    if (!l || l.visible === false) return;
     const w = b.clientWidth, h = b.clientHeight, [bw, bh] = bounds(l, w, h);
     const o = document.createElement('div');
     o.className = 'layer-selection';
@@ -33,7 +33,7 @@ function overlay(b, p, l) {
 }
 export function draw(el, state, selected, choose, drop, move, editor, canDrag) {
     const ids = new Set(state.panels.map(p => p.id));
-    for (const b of [...el.children]) if (!ids.has(b.dataset.pid)) {
+    for (const b of [...el.children]) if (b.dataset.pid && !ids.has(b.dataset.pid)) {
         const c = b.querySelector('canvas');
         if (c) c.width = c.height = 0;
         b.remove();
@@ -60,6 +60,7 @@ export function draw(el, state, selected, choose, drop, move, editor, canDrag) {
             }
             const src = `/api/muse/manga/panels/${p.id}/image?v=${p.image.id}`;
             if (img.getAttribute('src') !== src) img.src = src;
+            img.style.visibility = p.image.visible === false ? 'hidden' : '';
             position(img, p.transform || { scale: 1, x: 0, y: 0 });
             label?.remove();
         } else {
@@ -111,11 +112,12 @@ export function draw(el, state, selected, choose, drop, move, editor, canDrag) {
             const r = b.getBoundingClientRect(), w = b.clientWidth, h = b.clientHeight, x = e.clientX - r.left - b.clientLeft, y = e.clientY - r.top - b.clientTop;
             const mode = e.target.dataset.handle;
             let l = mode ? p.layers?.find(l => l.id === editor.selected()) : [...(p.layers || [])].reverse().find(l => {
+                if (l.visible === false) return false;
                 const [bw, bh] = bounds(l, w, h);
                 return Math.abs(x - l.x * w) <= bw / 2 && Math.abs(y - l.y * h) <= bh / 2;
             });
             if (l && !editor.select(l.id)) return;
-            if (!l && !img) return;
+            if (!l && (!img || p.image?.visible === false)) return;
             if (!l) editor.select(null);
             e.preventDefault();
             const t = p.transform || { scale: 1, x: 0, y: 0 };

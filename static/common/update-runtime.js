@@ -20,6 +20,8 @@
     if (reload) {
       const b = document.createElement('button'); b.textContent = '再読み込み';
       b.onclick = () => location.reload(); dialog.append(b);
+      const close = document.createElement('button'); close.textContent = '閉じる';
+      close.onclick = () => dialog.close(); dialog.append(close);
     }
     if (!dialog.open) dialog.showModal();
   }

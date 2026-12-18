@@ -11,3 +11,35 @@
 
 ## 保存と出力
 ユーザーが保存を指示したら最新の `/api/muse/guide` を参照し、漫画プロジェクトAPIを使用する。上書き・置換・削除はユーザーの許可に従う。PNG出力は `/api/muse/manga/exports` に出力寸法とrevisionを指定して要求する。漫画作成ページを開いているブラウザが描画するため、ページが閉じている場合は完了したと報告せずpendingであることを伝える。完成したら `/exports/{id}/image` から取得する。出力前に文字・吹き出しを含む編集状態を確認する。
+
+## ページ単位の自由配置画像
+
+`GET /api/muse/manga/state` の `page_images` はコマから独立した画像一覧（背面から前面）です。
+- `POST /api/muse/manga/page-images`: multipart/form-data の `revision` と `image` で画像追加（edit）。
+- `GET /api/muse/manga/page-images/{id}`: PNG取得（images）。
+- `PATCH /api/muse/manga/page-images/{id}`: JSONの `revision` と変更する `x`, `y`, `scale`, `rotation`, `order`（edit）。中心座標はページ全体に対する比率、scaleはページに収まる最大サイズに対する倍率（0.01～10）、rotationは時計回りの度数（-360～360）、orderは画像同士の背面から0始まりの整数。文字・吹き出しとの順序は下記page-orderを使用。x,yは-10～10。
+- `DELETE /api/muse/manga/page-images/{id}`: JSONの `revision` で削除（delete）。
+
+自由配置画像はコマより前面に描画され、プロジェクト保存・PNG出力に含まれます。コマ割り変更では保持されます。
+
+### ページ単位の文字・吹き出し
+- `GET /api/muse/manga/page-layers` (read): ページレイヤー一覧。
+- `POST /api/muse/manga/page-layers` (edit): `revision`, `layer`。既存のコマ内レイヤーと同じ定義。座標・幅・高さはページ全体、文字サイズ・線幅はページ短辺を基準とする。
+- `PATCH /api/muse/manga/page-layers/{id}` (edit): `revision`, `layer` (変更項目)。
+- `DELETE /api/muse/manga/page-layers/{id}` (delete): `revision`。
+- `PUT /api/muse/manga/page-order` (edit): `revision`, `order` (自由配置画像・文字・吹き出しの全IDを背面から順に並べた配列)。最新stateの `page_order` を使用する。
+- `state.page_layers` と `state.page_order` は保存・PNG出力に含まれる。コマ内レイヤーとは独立する。
+
+### 背景除去
+- `POST /api/muse/manga/background-remove`: JSON `revision`, `source` (`panel` または `page-image`), `id` (コマIDまたは自由配置画像ID)。images と edit 権限が必要。既存の背景除去処理で透過PNGを生成し、元画像を保持したまま自由配置画像として追加する。返却値は更新後の状態。追加画像は `page_images` の末尾。処理中に状態が変更された場合は409。最大1600万画素。
+
+### 表示・非表示
+既存の PATCH API に `visible` (JSON boolean) を指定できます。省略時は既存状態を保持し、旧プロジェクトで未設定の場合は表示します。
+- コマ内画像: `/panels/<pid>/transform` に `{"revision": revision, "visible": false}`。状態は `panel.image.visible`。
+- 自由配置画像: `/page-images/<id>` に同じ形式。
+- コマ内文字・吹き出し: `/panels/<pid>/layers/<lid>` に `{"revision": revision, "layer": {"visible": false}}`。
+- 自由配置文字・吹き出し: `/page-layers/<lid>` に同じ形式。
+`true` で再表示します。非表示は削除ではなく、保存され、PNG出力から除外されます。
+
+### 画像の切り抜き
+- `POST /api/muse/manga/crop`: JSON `revision`, `source` (`panel` または `page-image`), `id`, `shape` (`circle`, `ellipse`, `rectangle`), `box` (`[x,y,width,height]`、元画像左上基準の整数ピクセル)。円形は幅と高さを同じにする。範囲は元画像内。images と edit 権限が必要。元画像を保持し、切り抜いた透過PNGを自由配置画像として追加する。返却値は更新後の状態。

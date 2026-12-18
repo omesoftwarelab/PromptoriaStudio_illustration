@@ -30,7 +30,7 @@ def path():
     return p/'state.json'
 
 def make_state(layout, revision):
-    return dict(plan={}, revision=revision, layout=layout['id'], panels=[dict(id=uuid.uuid4().hex, rect=r, positive='', negative='', settings=copy.deepcopy(forge.DEFAULT), plan={}) for r in layout['panels']])
+    return dict(plan={}, page_images=[], page_layers=[], page_order=[], revision=revision, layout=layout['id'], panels=[dict(id=uuid.uuid4().hex, rect=r, positive='', negative='', settings=copy.deepcopy(forge.DEFAULT), plan={}) for r in layout['panels']])
 
 def state():
     p = path()
@@ -39,6 +39,8 @@ def state():
         s = make_state(layouts()[0], 0)
         write(p,s)
     s.setdefault('plan', {})
+    s.setdefault('page_images', [])
+    normalize_page(s)
     for panel in s['panels']:
         panel.setdefault('plan', {})
         panel.setdefault('layers', [])
@@ -86,7 +88,7 @@ def set_layout():
         if d.get('replace') is not True: fail('コマ割り変更には replace=true が必要です。')
         require_permissions(muse, 'delete')
         old_panels=s['panels']
-        new=make_state(layout,s['revision']+1); new['plan']=s['plan']; new.update({k:s[k] for k in ('project_id','project_title','saved_revision') if k in s}); s=new; write(path(),s)
+        new=make_state(layout,s['revision']+1); new['plan']=s['plan']; new['page_images']=s['page_images']; new['page_layers']=s['page_layers']; new['page_order']=s['page_order']; new.update({k:s[k] for k in ('project_id','project_title','saved_revision') if k in s}); s=new; write(path(),s)
         for p in old_panels:
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(s)
@@ -116,7 +118,7 @@ def panel(pid):
         return no_cache(s)
 
 # Images are stored separately from the JSON state; URLs are versioned by image ID.
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, ImageDraw, ImageChops, UnidentifiedImageError
 from flask import send_file
 
 
@@ -184,14 +186,156 @@ def transform(pid):
     with LOCK:
         auth('edit'); d=body(); s=state(); check(d,s); p=find_panel(s,pid)
         if not p.get('image'): fail('Image not found',404)
-        if set(d)-{'revision','scale','x','y'}: fail('Unknown field')
+        if set(d)-{'revision','scale','x','y','visible'}: fail('Unknown field')
         t=dict(p.get('transform',dict(scale=1,x=0,y=0)))
         for k,lo,hi in [('scale',0.1,10),('x',-10,10),('y',-10,10)]:
             if k in d:
                 v=d[k]
                 if type(v) not in (int,float) or not lo<=v<=hi: fail('Invalid transform')
                 t[k]=v
+        if 'visible' in d:
+            if type(d['visible']) is not bool: fail('Invalid visible')
+            p['image']['visible']=d['visible']
         p['transform']=t; s['revision']+=1; write(path(),s)
+        return no_cache(s)
+
+
+@bp.post(BASE+'/page-images')
+def add_page_image():
+    with LOCK:
+        auth('edit'); s=state()
+        if request.content_length is None or request.content_length > MANGA_IMAGE_REQUEST_LIMIT: fail('Image upload size limit',413)
+        try: revision=int(request.form.get('revision',''))
+        except ValueError: fail('Invalid revision')
+        check({'revision':revision},s)
+        upload=request.files.get('image')
+        if not upload: fail('Image required')
+        try:
+            with Image.open(upload.stream) as source:
+                if source.width * source.height > 32_000_000: fail('Image pixel limit',413)
+                with ImageOps.exif_transpose(source) as oriented:
+                    im=oriented.convert('RGBA')
+        except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError): fail('Invalid image')
+        iid=uuid.uuid4().hex; f=image_dir()/(iid+'.png')
+        try:
+            im.save(f,format='PNG')
+            s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
+            s['page_order'].append(s['page_images'][-1]['id'])
+            s['revision']+=1; write(path(),s)
+        except Exception:
+            f.unlink(missing_ok=True); raise
+        finally: im.close()
+        return no_cache(s)
+
+
+@bp.post(BASE+'/background-remove')
+def extract_page_image():
+    from .background_routes import process
+    with LOCK:
+        auth(['images', 'edit']); d=body(); s=state(); check(d,s)
+        if set(d)-{'revision','source','id'}: fail('Unknown field')
+        if d.get('source')=='panel':
+            source=find_panel(s,d.get('id'))
+        elif d.get('source')=='page-image':
+            source=next((v for v in s['page_images'] if v['id']==ident(d.get('id'))),None)
+        else: fail('Invalid source')
+        if not source or not source.get('image'): fail('Image not found',404)
+        f=image_dir()/(ident(source['image']['id'])+'.png')
+        if not f.is_file(): fail('Image not found',404)
+        raw=f.read_bytes()
+    try:
+        result=process(raw, {'blur':0,'shrink':0,'white':'0'})
+    except Exception as e:
+        fail(str(e))
+    with LOCK:
+        s=state(); check(d,s)
+        iid=uuid.uuid4().hex; f=image_dir()/(iid+'.png')
+        try:
+            with Image.open(result) as im:
+                im.save(f,format='PNG')
+                s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
+            s['page_order'].append(s['page_images'][-1]['id'])
+            s['revision']+=1; write(path(),s)
+        except Exception:
+            f.unlink(missing_ok=True); raise
+        finally: result.close()
+        return no_cache(s)
+
+
+def crop_image(source, shape, box):
+    if shape not in ('rectangle', 'ellipse', 'circle'):
+        fail('Invalid crop shape')
+    if not isinstance(box, list) or len(box) != 4 or any(type(v) is not int for v in box):
+        fail('Invalid crop box')
+    x,y,w,h=box
+    if x<0 or y<0 or w<1 or h<1 or x+w>source.width or y+h>source.height or (shape=='circle' and w!=h):
+        fail('Invalid crop bounds')
+    im=source.crop((x,y,x+w,y+h)).convert('RGBA')
+    if shape!='rectangle':
+        mask=Image.new('L', (w,h))
+        ImageDraw.Draw(mask).ellipse((0,0,w-1,h-1),fill=255)
+        im.putalpha(ImageChops.multiply(im.getchannel('A'),mask))
+    return im
+
+
+@bp.post(BASE+'/crop')
+def crop_page_image():
+    with LOCK:
+        auth(['images','edit']); d=body(); s=state(); check(d,s)
+        if set(d)-{'revision','source','id','shape','box'}: fail('Unknown field')
+        if d.get('source')=='panel':
+            source=find_panel(s,d.get('id'))
+        elif d.get('source')=='page-image':
+            source=next((v for v in s['page_images'] if v['id']==ident(d.get('id'))),None)
+        else: fail('Invalid source')
+        if not source or not source.get('image'): fail('Image not found',404)
+        src=image_dir()/(ident(source['image']['id'])+'.png')
+        if not src.is_file(): fail('Image not found',404)
+        with Image.open(src) as original:
+            im=crop_image(original,d.get('shape'),d.get('box'))
+        iid=uuid.uuid4().hex; f=image_dir()/(iid+'.png')
+        try:
+            im.save(f,format='PNG')
+            s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
+            s['page_order'].append(s['page_images'][-1]['id'])
+            s['revision']+=1; write(path(),s)
+        except Exception:
+            f.unlink(missing_ok=True); raise
+        finally: im.close()
+        return no_cache(s)
+
+
+@bp.route(BASE+'/page-images/<pid>',methods=['GET','PATCH','DELETE'])
+def page_image(pid):
+    with LOCK:
+        auth({'GET':'images','PATCH':'edit','DELETE':'delete'}[request.method]); s=state()
+        items=s['page_images']; p=next((v for v in items if v['id']==ident(pid)),None)
+        if p is None: fail('Image not found',404)
+        f=image_dir()/(ident(p['image']['id'])+'.png')
+        if request.method=='GET': return send_file(f,mimetype='image/png',max_age=0)
+        d=body(); check(d,s)
+        if request.method=='DELETE':
+            if set(d)!={'revision'}: fail('Unknown field')
+            items.remove(p)
+            s['page_order'].remove(p['id'])
+        else:
+            if set(d)-{'revision','x','y','scale','rotation','order','visible'}: fail('Unknown field')
+            for k,lo,hi in [('x',-10,10),('y',-10,10),('scale',.01,10),('rotation',-360,360)]:
+                if k in d:
+                    v=d[k]
+                    if type(v) not in (int,float) or not lo<=v<=hi: fail('Invalid transform')
+                    p[k]=v
+            if 'visible' in d:
+                if type(d['visible']) is not bool: fail('Invalid visible')
+                p['visible']=d['visible']
+            if 'order' in d:
+                i=d['order']
+                if type(i) is not int or not 0<=i<len(items): fail('Invalid order')
+                items.remove(p); items.insert(i,p)
+                ids=iter(v['id'] for v in items); image_ids={v['id'] for v in items}
+                s['page_order']=[next(ids) if k in image_ids else k for k in s['page_order']]
+        s['revision']+=1; write(path(),s)
+        if request.method=='DELETE': f.unlink(missing_ok=True)
         return no_cache(s)
 
 
@@ -406,11 +550,12 @@ def validate_layer(d):
     if not isinstance(d, dict): fail('Invalid layer')
     kind=d.get('type')
     if kind not in ('text','balloon'): fail('Invalid layer type')
-    common=dict(x=.5,y=.5,strokeColor='#222222',strokeWidth=.005)
+    common=dict(visible=True,x=.5,y=.5,strokeColor='#222222',strokeWidth=.005)
     defaults=dict(text='',fontFamily='sans-serif',fontSize=.065,writingMode='horizontal',color='#222222') if kind=='text' else dict(balloonType='ellipse',width=.55,height=.35,fillColor='#ffffff',hasTail=True,tailX=.15,tailY=.25)
     allowed={**common,**defaults}
     if set(d)-set(allowed)-{'id','type'}: fail('Unknown layer field')
     out={**allowed,**d,'id':ident(d['id']) if 'id' in d else uuid.uuid4().hex}
+    if type(out['visible']) is not bool: fail('Invalid visible')
     for k,lo,hi in [('x',0,1),('y',0,1),('strokeWidth',0,.05),('fontSize',.01,.25),('width',.05,1),('height',.05,1),('tailX',-1,1),('tailY',-1,1)]:
         if k in out and (type(out[k]) not in (int,float) or not lo<=out[k]<=hi): fail('Invalid '+k)
     for k in ('color','strokeColor','fillColor'):
@@ -454,6 +599,53 @@ def layer(pid,lid):
             if set(d)!={'revision','layer'} or not isinstance(d['layer'],dict) or set(d['layer']) & {'id','type'}: fail('Invalid patch')
             p['layers'][p['layers'].index(old)]=validate_layer({**old,**d['layer']})
         s['revision']+=1; write(path(),s); return no_cache(s)
+
+def normalize_page(s):
+    s.setdefault('page_layers', [])
+    ids = [v['id'] for v in s['page_images'] + s['page_layers']]
+    order = list(dict.fromkeys(k for k in s.get('page_order', []) if k in ids))
+    s['page_order'] = order + [k for k in ids if k not in order]
+
+
+@bp.route(BASE+'/page-layers', methods=['GET','POST'])
+def page_layers():
+    with LOCK:
+        auth('read' if request.method == 'GET' else 'edit'); s=state()
+        if request.method == 'GET': return no_cache(dict(layers=s['page_layers'], revision=s['revision']))
+        d=body(); check(d,s)
+        if set(d) != {'revision','layer'} or len(s['page_layers']) >= 32: fail('Invalid layer request or layer limit')
+        l=validate_layer(d['layer'])
+        if l['id'] in s['page_order']: fail('Duplicate ID')
+        s['page_layers'].append(l); s['page_order'].append(l['id'])
+        s['revision']+=1; write(path(),s); return no_cache(s)
+
+
+@bp.route(BASE+'/page-layers/<lid>', methods=['PATCH','DELETE'])
+def page_layer(lid):
+    with LOCK:
+        auth('delete' if request.method == 'DELETE' else 'edit'); s=state(); d=body(); check(d,s)
+        old=next((l for l in s['page_layers'] if l['id']==ident(lid)),None)
+        if old is None: fail('Layer not found',404)
+        if request.method == 'DELETE':
+            if set(d) != {'revision'}: fail('Invalid delete request')
+            s['page_layers'].remove(old); s['page_order'].remove(lid)
+        else:
+            if set(d) != {'revision','layer'} or not isinstance(d['layer'],dict) or set(d['layer']) & {'id','type'}: fail('Invalid patch')
+            s['page_layers'][s['page_layers'].index(old)]=validate_layer({**old,**d['layer']})
+        s['revision']+=1; write(path(),s); return no_cache(s)
+
+
+@bp.put(BASE+'/page-order')
+def page_order():
+    with LOCK:
+        auth('edit'); s=state(); d=body(); check(d,s)
+        order=d.get('order')
+        if set(d) != {'revision','order'} or not isinstance(order,list) or any(not isinstance(k,str) for k in order) or len(order)!=len(s['page_order']) or set(order)!=set(s['page_order']): fail('Invalid order')
+        s['page_order']=order
+        rank={k:i for i,k in enumerate(order)}
+        s['page_images'].sort(key=lambda v:rank[v['id']]); s['page_layers'].sort(key=lambda v:rank[v['id']])
+        s['revision']+=1; write(path(),s); return no_cache(s)
+
 
 # Projects contain independent copies of the images, not references to the working state.
 import shutil
@@ -503,7 +695,7 @@ def save_manga_project():
         try:
             with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_STORED) as z:
                 z.writestr('project.json',json.dumps(dict(title=title,state=s),ensure_ascii=False))
-                for p in s['panels']:
+                for p in s['panels'] + s.get('page_images', []):
                     if p.get('image'):
                         name=ident(p['image']['id'])+'.png'; z.write(image_dir()/name,'images/'+name)
             temp.replace(f); write(path(),s)
@@ -519,12 +711,12 @@ def open_manga_project(pid):
         if d.get('replace') is not True: fail('Replace confirmation required')
         f=project_file(pid)
         if not f.is_file(): fail('Project not found',404)
-        if old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
+        if old.get('page_layers') or old.get('page_images') or old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
         created=[]
         try:
             with zipfile.ZipFile(f) as z:
-                record=json.loads(z.read('project.json')); s=record['state']
-                for p in s['panels']:
+                record=json.loads(z.read('project.json')); s=record['state']; s.setdefault('page_images', []); normalize_page(s)
+                for p in s['panels'] + s.get('page_images', []):
                     if p.get('image'):
                         name=ident(p['image']['id'])+'.png'; iid=uuid.uuid4().hex; dest=image_dir()/(iid+'.png'); created.append(dest)
                         with z.open('images/'+name) as src, dest.open('wb') as dst: shutil.copyfileobj(src,dst)
@@ -533,7 +725,7 @@ def open_manga_project(pid):
         except Exception:
             for dest in created: dest.unlink(missing_ok=True)
             raise
-        for p in old['panels']:
+        for p in old['panels'] + old.get('page_images', []):
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(s)
 
@@ -558,9 +750,9 @@ def new_manga_project():
         muse=auth('create'); d=body(); old=state(); check(d,old)
         if ACTIVE_JOB: fail('画像生成中です',409)
         if d.get('replace') is not True: fail('Replace confirmation required')
-        if old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
+        if old.get('page_layers') or old.get('page_images') or old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
         s=make_state(layouts()[0],old['revision']+1); write(path(),s)
-        for p in old['panels']:
+        for p in old['panels'] + old.get('page_images', []):
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(state())
 
