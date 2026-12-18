@@ -83,14 +83,6 @@ def browse_launcher():
         return jsonify(error=str(e)), 400
 
 
-@bp.post('/api/directory/browse')
-def browse_directory():
-    try:
-        return jsonify(path=choose_path((request.get_json(silent=True) or {}).get('path', ''), title='学習データフォルダを選択'))
-    except Exception as e:
-        return jsonify(error=str(e)), 400
-
-
 def prepare_forge_launch_bat(source, root):
     # 標準の webui-user.bat の直線的な設定だけを安全に変換する。
     # バイト列のまま処理し、元の文字コードと改行を維持する。
@@ -191,6 +183,7 @@ def preset():
             if d['action']!='save': raise ValueError('操作が不正です。')
             if path.exists() and not d.get('overwrite'): return jsonify(error='同名の設定があります。'),409
             data=d['data']
+            data.pop('directory', None)
             data.get('settings', {}).pop('use gradient checkpointing', None)
             if set(data.get('settings',{})) != set(FIELDS): raise ValueError('設定項目が不正です。')
             temp=root/(uuid.uuid4().hex+'.tmp')
@@ -322,7 +315,12 @@ def page():
 
 
 def dataset_path(d):
-    return Path(d['directory']) if d.get('directory') else Path(current_app.root_path)/'usr-data'/'lora'/title_of(d['project'])
+    root = Path(current_app.root_path)/'usr-data'/'lora'
+    name = title_of(d['project'])
+    path = root/name
+    if not (root/(name+'.loraproj')).is_file() or not path.is_dir() or path.resolve().parent != root.resolve():
+        raise ValueError('保存済み学習データを選択してください。')
+    return path
 
 
 def validate_dataset(root):
@@ -423,6 +421,7 @@ def system():
 def start():
     try:
         d = request.get_json()
+        d.pop('directory', None)
         url = base()
         deps, inputs, labels = config(url)
         values = d['settings']
@@ -465,9 +464,8 @@ def start():
         for key,value in {'use gradient checkpointing':True,'mode':'LoRA','lora data directory':str(dataset),'lora trigger word':'','logging save csv':True,'save overwrite':False,'use 2nd pass settings':False,'network train text encoder':False}.items():
             for i in labels[key]: data[i]=value
         trigger = ''
-        if not d.get('directory'):
-            with zipfile.ZipFile(dataset.parent/(dataset.name+'.loraproj')) as archive:
-                trigger = str(json.loads(archive.read('project.json')).get('trigger') or '').strip()
+        with zipfile.ZipFile(dataset.parent/(dataset.name+'.loraproj')) as archive:
+            trigger = str(json.loads(archive.read('project.json')).get('trigger') or '').strip()
         logs = extension/'logs'
         started_wall = time.time()
         with LOCK:

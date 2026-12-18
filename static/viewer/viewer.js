@@ -9,7 +9,7 @@ let items = [];
 let visibleItems = [];
 let index = 0;
 let hideNsfw = true;
-let groupByFolder = false;
+let groupByFolder = true;
 
 // 右クリックメニュー
 const contextMenu = document.createElement("div");
@@ -49,6 +49,7 @@ document.addEventListener("keydown", event => {
     }
 });
 
+const resolution = item => item.width && item.height ? `${item.width} × ${item.height} px` : "不明";
 const fmt = n => new Intl.NumberFormat().format(n);
 
 async function load() {
@@ -202,7 +203,10 @@ function render() {
         name.className = "name";
         name.textContent = item.name;
 
-        element.append(img, name);
+        const dimensions = document.createElement("div");
+        dimensions.className = "name";
+        dimensions.textContent = resolution(item);
+        element.append(img, name, dimensions);
         element.addEventListener("click", () => openAt(index));
 
         element.addEventListener("contextmenu", event => {
@@ -245,6 +249,9 @@ async function openAt(i) {
     // ファイル名
     document.querySelector("#filename").textContent =
         item.name || "不明";
+
+    document.querySelector("#imageResolution").textContent = resolution(item);
+    document.querySelector("#imageFileSize").textContent = `${(item.size / 1048576).toFixed(2)} MiB`;
 
     // Seed
     document.querySelector("#imageSeed").textContent =

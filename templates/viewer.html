@@ -18,7 +18,7 @@
     <div class="actions">
         <span id="count">読み込み中</span>
         <button id="nsfwToggle" type="button">#NSFW</button>
-        <button id="folderGroupToggle" type="button" aria-pressed="false">フォルダ別</button>
+        <button id="folderGroupToggle" class="active" type="button" aria-pressed="true">フォルダ別</button>
 
         <select id="sort">
             <option value="new">新しい順</option>
@@ -27,6 +27,7 @@
         </select>
 
         <button id="selectFolder">フォルダ選択</button>
+        <a href="/mobile/setup" class="button">スマホ接続</a>
         <button id="refresh">更新</button>
     </div>
 </header>
@@ -73,6 +74,9 @@
                 </div>
 
                 <div class="detail-item">
+                    <span class="detail-label">画像サイズ</span><div id="imageResolution" class="detail-value"></div>
+                </div><div class="detail-item"><span class="detail-label">ファイル容量</span><div id="imageFileSize" class="detail-value"></div>
+                </div><div class="detail-item">
                     <span class="detail-label">シード</span>
                     <div id="imageSeed" class="detail-value"></div>
                 </div>

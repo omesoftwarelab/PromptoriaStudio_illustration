@@ -41,9 +41,9 @@ THUMB_MAX_AGE = 30 * 24 * 60 * 60
 THUMB_LOCKS = tuple(threading.Lock() for _ in range(64))
 
 
-def thumb_key(path, stat):
+def thumb_key(path, stat, edge=320):
     return hashlib.sha256(json.dumps([
-        str(path.resolve()), stat.st_mtime_ns, stat.st_size, THUMB_SPEC
+        str(path.resolve()), stat.st_mtime_ns, stat.st_size, THUMB_SPEC if edge == 320 else f"webp-{edge}-q75-m2-v1"
     ], ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -63,12 +63,13 @@ def get_metadata_db():
     db = sqlite3.connect(METADATA_DB, timeout=30)
 
     db.execute("""
-        CREATE TABLE IF NOT EXISTS image_metadata_v2 (
+        CREATE TABLE IF NOT EXISTS image_metadata_v3 (
             path TEXT PRIMARY KEY,
             mtime_ns INTEGER NOT NULL,
             file_size INTEGER NOT NULL,
             seed TEXT,
-            nsfw INTEGER NOT NULL
+            nsfw INTEGER NOT NULL,
+            width INTEGER, height INTEGER
         )
     """)
 
@@ -142,9 +143,6 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
     更新日時とファイルサイズが一致すれば解析を省略する。
     """
 
-    if path.suffix.lower() != ".png":
-        return None, False
-
     cache_key = str(path.resolve())
     mtime_ns = stat.st_mtime_ns
     file_size = stat.st_size
@@ -152,18 +150,22 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
     cached = cache.get(cache_key)
 
     if cached:
-        cached_mtime, cached_size, seed, nsfw = cached
+        cached_mtime, cached_size, seed, nsfw, width, height = cached
 
         if cached_mtime == mtime_ns and cached_size == file_size:
-            return seed, nsfw
+            return seed, nsfw, width, height
 
     seed = None
     nsfw = False
+    width = height = None
 
     try:
         with Image.open(path) as image:
-            prompt_data = image.info.get("prompt")
-            parameters = image.info.get("parameters", "")
+            width, height = image.size
+            if image.getexif().get(274) in (5, 6, 7, 8):
+                width, height = height, width
+            prompt_data = image.info.get("prompt") if image.format == "PNG" else None
+            parameters = image.info.get("parameters", "") if image.format == "PNG" else ""
 
         if parameters:
             positive, _, steps = split_parameters(parameters)
@@ -228,11 +230,14 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
     except Exception:
         pass
 
+    if width is None or height is None:
+        return seed, nsfw, width, height
+
     cache[cache_key] = (
         mtime_ns,
         file_size,
         seed,
-        nsfw
+        nsfw, width, height
     )
 
     updates.append((
@@ -240,10 +245,10 @@ def get_image_metadata(path: Path, stat, cache: dict, updates: list) -> tuple:
         mtime_ns,
         file_size,
         None if seed is None else str(seed),
-        int(nsfw)
+        int(nsfw), width, height
     ))
 
-    return seed, nsfw
+    return seed, nsfw, width, height
 
 
 def image_items():
@@ -259,8 +264,8 @@ def image_items():
 
     try:
         rows = db.execute("""
-            SELECT path, mtime_ns, file_size, seed, nsfw
-            FROM image_metadata_v2
+            SELECT path, mtime_ns, file_size, seed, nsfw, width, height
+            FROM image_metadata_v3
         """).fetchall()
 
         metadata_cache = {
@@ -268,7 +273,7 @@ def image_items():
                 row[1],
                 row[2],
                 json.loads(row[3]) if row[3] is not None else None,
-                bool(row[4])
+                bool(row[4]), row[5], row[6]
             )
             for row in rows
         }
@@ -281,10 +286,11 @@ def image_items():
                 continue
 
             try:
+                path.resolve().relative_to(output_dir)
                 rel = path.relative_to(output_dir).as_posix()
                 stat = path.stat()
 
-                seed, nsfw = get_image_metadata(
+                seed, nsfw, width, height = get_image_metadata(
                     path,
                     stat,
                     metadata_cache,
@@ -295,6 +301,7 @@ def image_items():
                     "path": rel,
                     "name": path.name,
                     "size": stat.st_size,
+                    "width": width, "height": height,
                     "modified": stat.st_mtime,
                     "seed": seed,
                     "nsfw": nsfw,
@@ -314,28 +321,28 @@ def image_items():
 
         if updates:
             db.executemany("""
-                INSERT INTO image_metadata_v2 (
+                INSERT INTO image_metadata_v3 (
                     path,
                     mtime_ns,
                     file_size,
                     seed,
-                    nsfw
+                    nsfw, width, height
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     mtime_ns = excluded.mtime_ns,
                     file_size = excluded.file_size,
                     seed = excluded.seed,
-                    nsfw = excluded.nsfw
+                    nsfw = excluded.nsfw, width = excluded.width, height = excluded.height
             """, [
                 (
                     path,
                     mtime,
                     size,
                     json.dumps(seed, ensure_ascii=False),
-                    nsfw
+                    nsfw, width, height
                 )
-                for path, mtime, size, seed, nsfw in updates
+                for path, mtime, size, seed, nsfw, width, height in updates
             ])
 
             db.commit()
@@ -539,9 +546,12 @@ def original(rel):
 
 @viewer_bp.get("/thumb/<path:rel>")
 def thumbnail(rel):
+    return scaled_image(rel, 320)
+
+def scaled_image(rel, edge):
     src = safe_file(rel)
 
-    key = thumb_key(src, src.stat())
+    key = thumb_key(src, src.stat(), edge)
     dest = CACHE_DIR / (key + ".webp")
     versioned = request.args.get("v") == key
 
@@ -553,7 +563,7 @@ def thumbnail(rel):
                 try:
                     with Image.open(src) as image:
                         image = ImageOps.exif_transpose(image)
-                        image.thumbnail((320, 320))
+                        image.thumbnail((edge, edge))
                         if "A" in image.getbands() or "transparency" in image.info:
                             rgba = image.convert("RGBA")
                             background = Image.new("RGB", rgba.size, "white")
@@ -568,7 +578,7 @@ def thumbnail(rel):
                             temporary = Path(f.name)
                             image.save(f, "WEBP", quality=75, method=2)
 
-                    if thumb_key(src, src.stat()) != key:
+                    if thumb_key(src, src.stat(), edge) != key:
                         abort(409)
                     os.replace(temporary, dest)
                 except (OSError, ValueError):
@@ -593,6 +603,8 @@ def thumbnail(rel):
 @viewer_bp.post("/api/delete")
 def delete_image():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        abort(400)
     rel = data.get("path", "")
 
     if not isinstance(rel, str) or not rel:

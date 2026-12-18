@@ -37,8 +37,7 @@
             const d = await api('rikai-launcher/status');
             launch.hidden = status.hidden = !d.local_url;
             launch.disabled = pending || d.launching || d.occupied || !d.local_url;
-            if (d.local_url && d.occupied && !d.launching) status.textContent = '起動済み、またはポートが使用中です。';
-            else if (!pending && !d.launching) status.textContent = '';
+            if (!pending && !d.launching) status.textContent = '';
         } catch (e) { launch.disabled = true; console.error(e); }
         finally { statusBusy = false; }
     }

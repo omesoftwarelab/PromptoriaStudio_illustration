@@ -9,25 +9,47 @@
     if (!response.ok) throw new Error(data.error || '設定の取得・保存に失敗しました。');
     return data;
   }
+  function render(data) {
+    get('settingTailscale').checked = data.tailscale;
+    get('settingPort').value = data.port;
+    get('settingMusePort').value = data.muse_port;
+    get('settingMobilePort').value = data.mobile_port;
+    get('settingMobileUsername').value = data.mobile_username;
+    get('settingMobilePassword').value = '';
+    get('mobileConnection').hidden = !data.mobile_url;
+    get('mobileConnectionUrl').value = data.mobile_url || '';
+    const qr = get('mobileConnectionQr');
+    const qrUrl = data.mobile_url ? '/api/app-settings/mobile-qr?url=' + encodeURIComponent(data.mobile_url) : '';
+    if (qrUrl && qr.getAttribute('src') !== qrUrl) qr.src = qrUrl;
+    else if (!qrUrl) qr.removeAttribute('src');
+    get('settingMobilePassword').placeholder = data.mobile_password_set ? '設定済み' : '未設定';
+  }
   dialog.addEventListener('network-settings-open', async e => {
     if (e.detail !== 'tailscale') return; save.disabled = true; busy = true; message.textContent = '';
     try {
       const data = await api();
-      get('settingTailscale').checked = data.tailscale;
-      get('settingPort').value = data.port;
-      get('settingMusePort').value = data.muse_port;
+      render(data);
       save.disabled = false;
     } catch (e) { message.textContent = e.message; }
     finally { busy = false; }
   });
   get('closeGuide').addEventListener('click', e => { if (busy) e.stopImmediatePropagation(); }, true);
   dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
+  get('mobileConnectionCopy').onclick = async () => {
+    const field = get('mobileConnectionUrl');
+    if (navigator.clipboard) {
+      try { await navigator.clipboard.writeText(field.value); return; } catch (_) {}
+    }
+    field.select(); document.execCommand('copy');
+  };
   form.addEventListener('submit', async e => {
     e.preventDefault(); if (busy || save.disabled) return;
     busy = true; save.disabled = true;
     try {
-      await api({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tailscale:get('settingTailscale').checked,port:get('settingPort').valueAsNumber,muse_port:get('settingMusePort').valueAsNumber})});
-      message.textContent = '設定を保存しました。次回起動時に反映されます。';
+      message.textContent = '設定中… 管理者権限の確認が表示される場合があります。';
+      const data = await api({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tailscale:get('settingTailscale').checked,port:get('settingPort').valueAsNumber,muse_port:get('settingMusePort').valueAsNumber,mobile_port:get('settingMobilePort').valueAsNumber,mobile_username:get('settingMobileUsername').value,mobile_password:get('settingMobilePassword').value})});
+      render(data);
+      message.textContent = '設定を保存しました。';
     } catch (e) { message.textContent = e.message; }
     finally { busy = false; save.disabled = false; }
   });

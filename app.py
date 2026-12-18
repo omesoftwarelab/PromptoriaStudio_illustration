@@ -25,7 +25,8 @@ from typing import Any
 from waitress import create_server
 from routes.muse_limits import MUSE_REQUEST_LIMIT
 from contextlib import closing
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, Response
+from functools import lru_cache
 
 from routes.viewer_routes import viewer_bp
 from routes.image_routes import image_bp
@@ -56,6 +57,9 @@ DEFAULT_CONFIG = {
     "model": "local-model",
     "port": 53841,
     "muse_port": 53842,
+    "mobile_port": 53844,
+    "mobile_username": "",
+    "mobile_password_hash": "",
     "tailscale": False,
     "request_timeout_seconds": 1800,
     "temperature": 0.2,
@@ -143,7 +147,7 @@ def load_config() -> dict[str, Any]:
 
 
 CONFIG_LOCK = threading.RLock()
-NETWORK_KEYS = ("port", "muse_port", "tailscale")
+NETWORK_KEYS = ("port", "muse_port", "tailscale", "mobile_port", "mobile_username", "mobile_password_hash")
 
 def write_config(config):
     temp = CONFIG_PATH.with_suffix(".tmp")
@@ -155,7 +159,7 @@ CONFIG = load_config()
 
 
 def save_config() -> None:
-    # Preserve network settings saved for the next launch by the settings dialog.
+    # Preserve network settings saved by the settings dialog.
     with CONFIG_LOCK:
         disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         merged = {**disk, **CONFIG}
@@ -180,6 +184,113 @@ def tailscale_ipv4():
     return str(address)
 
 
+# Each listener owns its own waitress socket map and worker pool.
+NETWORK_SERVERS = {}
+
+
+def muse_only(environ, start_response):
+    if not environ.get("PATH_INFO", "").startswith("/api/muse/"):
+        start_response("404 Not Found", [("Content-Type", "text/plain")])
+        return [b"Not found"]
+    environ["prompt_list.muse_only"] = True
+    return app(environ, start_response)
+
+
+def listener_targets(config, host):
+    targets = {"muse": (host if config["tailscale"] else "127.0.0.1", config["muse_port"])}
+    if config["tailscale"] and config.get("mobile_username") and config.get("mobile_password_hash"):
+        targets["mobile"] = (host, config["mobile_port"])
+    return targets
+
+
+def stop_listener(name):
+    entry = NETWORK_SERVERS.get(name)
+    if entry:
+        _, server, thread, sockets, stopping, stop_lock, stopped = entry
+        with stop_lock:
+            stopping.set()
+        try:
+            server.trigger.pull_trigger()
+        except Exception:
+            with stop_lock:
+                if not stopped.is_set():
+                    stopping.clear()
+                    raise
+        if not stopped.wait(timeout=5):
+            with stop_lock:
+                if not stopped.is_set():
+                    stopping.clear()
+                    raise RuntimeError("APIの停止に失敗しました。")
+        NETWORK_SERVERS.pop(name, None)
+        try:
+            server.task_dispatcher.shutdown(timeout=5)
+        finally:
+            for channel in list(sockets.values()):
+                channel.close()
+    app.config.pop("EXTERNAL_API_URL" if name == "muse" else "MOBILE_URL", None)
+
+
+def start_listener(name, target, config):
+    from waitress import wasyncore
+    host, port = target
+    sockets = {}
+    def factory(application, **kwargs):
+        return create_server(application, map=sockets, **kwargs)
+    if name == "muse":
+        server = factory(muse_only, host=host, port=port, threads=2,
+                         max_request_body_size=MUSE_REQUEST_LIMIT, connection_limit=32, channel_timeout=30)
+    else:
+        server = create_mobile(app, host, factory, config)
+    stopping = threading.Event()
+    stop_lock = threading.Lock()
+    stopped = threading.Event()
+    def run():
+        try:
+            while sockets:
+                with stop_lock:
+                    if stopping.is_set():
+                        stopped.set()
+                        return
+                wasyncore.loop(timeout=1, count=1, map=sockets)
+        finally:
+            with stop_lock:
+                stopped.set()
+    thread = threading.Thread(target=run, daemon=True)
+    NETWORK_SERVERS[name] = (target, server, thread, sockets, stopping, stop_lock, stopped)
+    thread.start()
+    url = f"http://{host}:{port}" + ("/mobile/" if name == "mobile" else "")
+    app.config["EXTERNAL_API_URL" if name == "muse" else "MOBILE_URL"] = url
+    print(f"{'Muse API' if name == 'muse' else 'Mobile Viewer'}: {url}")
+
+
+def reconcile_listeners(targets, config):
+    for name, entry in list(NETWORK_SERVERS.items()):
+        if targets.get(name) != entry[0] or not entry[2].is_alive():
+            stop_listener(name)
+    for name, target in targets.items():
+        if name not in NETWORK_SERVERS:
+            start_listener(name, target, config)
+
+
+@lru_cache(maxsize=8)
+def mobile_qr_png(url):
+    import qrcode
+    buffer = BytesIO()
+    qrcode.make(url).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+@app.get("/api/app-settings/mobile-qr")
+def app_settings_mobile_qr():
+    from routes.prompt_list_routes import local
+    if not local():
+        return "", 403
+    url = app.config.get("MOBILE_URL")
+    if not url or request.args.get("url") != url:
+        return "", 404
+    return Response(mobile_qr_png(url), mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
 @app.route("/api/app-settings", methods=["GET", "POST"])
 def app_settings():
     from routes.prompt_list_routes import local
@@ -187,17 +298,70 @@ def app_settings():
         return jsonify(error="ローカル管理画面からのみ操作できます。"), 403
     with CONFIG_LOCK:
         disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        from routes import network_firewall
+        from werkzeug.security import generate_password_hash
+        def public_settings(values):
+            result = {k: values.get(k, DEFAULT_CONFIG[k]) for k in NETWORK_KEYS if k != "mobile_password_hash"}
+            result["mobile_password_set"] = bool(values.get("mobile_password_hash"))
+            url = app.config.get("MOBILE_URL") if values.get("tailscale") else None
+            result["mobile_url"] = url
+            return result
         if request.method == "GET":
-            return jsonify({k: disk.get(k, DEFAULT_CONFIG[k]) for k in NETWORK_KEYS})
+            return jsonify(public_settings(disk))
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or set(data) != set(NETWORK_KEYS):
+        expected = (set(NETWORK_KEYS) - {"mobile_password_hash"}) | {"mobile_password"}
+        if not isinstance(data, dict) or set(data) != expected:
             return jsonify(error="設定値が不正です。"), 400
-        if type(data["tailscale"]) is not bool or any(type(data[k]) is not int or not 1 <= data[k] <= 65535 for k in ("port", "muse_port")):
+        ports = [data[k] for k in ("port", "muse_port", "mobile_port")]
+        if type(data["tailscale"]) is not bool or any(type(p) is not int or not 1 <= p <= 65535 for p in ports):
             return jsonify(error="ポート番号は1～65535の整数で指定してください。"), 400
-        if data["port"] == 5000 or data["port"] == data["muse_port"]:
-            return jsonify(error="通常ポート5000および同一ポートの指定はできません。"), 400
-        write_config({**disk, **data})
-        return jsonify(success=True)
+        if 5000 in ports or (disk.get("rikai_mode", "local") == "local" and disk.get("rikai_port", 53843) == data["port"]):
+            return jsonify(error="予約済みまたは重複したポート番号です。"), 400
+        username, password = data["mobile_username"], data.pop("mobile_password")
+        if not isinstance(username, str) or not isinstance(password, str) or len(username) > 128 or len(password) > 256 or ":" in username or any(ord(c) < 32 for c in username):
+            return jsonify(error="認証情報が不正です。"), 400
+        data["mobile_username"] = username.strip()
+        if password:
+            data["mobile_password_hash"] = generate_password_hash(password)
+        proposed = {**DEFAULT_CONFIG, **disk, **data}
+        try:
+            host = tailscale_ipv4() if proposed["tailscale"] else None
+            targets = listener_targets(proposed, host)
+            if len(set(targets.values())) != len(targets):
+                raise ValueError("APIの待ち受けアドレスが重複しています。")
+            local_ports = {CONFIG["port"], proposed["port"]}
+            if disk.get("rikai_mode", "local") == "local":
+                local_ports.add(disk.get("rikai_port", 53843))
+            if any(addr == "127.0.0.1" and port in local_ports for addr, port in targets.values()):
+                raise ValueError("ローカルポートが重複しています。")
+            old_targets = {name: entry[0] for name, entry in NETWORK_SERVERS.items() if entry[2].is_alive()}
+            old_rules = None
+            try:
+                # Stop only changed listeners. Actual bind checks the address and port.
+                for name, entry in list(NETWORK_SERVERS.items()):
+                    if targets.get(name) != entry[0] or not entry[2].is_alive():
+                        stop_listener(name)
+                if targets != old_targets or proposed["tailscale"] != CONFIG["tailscale"]:
+                    old_rules = network_firewall.configure(proposed, host)
+                reconcile_listeners(targets, proposed)
+                write_config(proposed)
+            except Exception as failure:
+                restore_errors = []
+                try:
+                    network_firewall.restore(old_rules)
+                except Exception as exc:
+                    restore_errors.append(str(exc))
+                try:
+                    reconcile_listeners(old_targets, CONFIG)
+                except Exception as exc:
+                    restore_errors.append(str(exc))
+                if restore_errors:
+                    raise RuntimeError(f"{failure}; 復元失敗: {'; '.join(restore_errors)}") from failure
+                raise
+            CONFIG.update({k: proposed[k] for k in NETWORK_KEYS if k != "port"})
+        except Exception as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(success=True, **public_settings(proposed))
 
 
 app.config["APP_CONFIG"] = CONFIG
@@ -211,6 +375,8 @@ app.register_blueprint(translation_bp)
 app.register_blueprint(lora_bp)
 app.register_blueprint(lora_muse_bp)
 app.register_blueprint(viewer_bp)
+from routes.mobile_routes import mobile_bp, create_mobile
+app.register_blueprint(mobile_bp)
 
 app.config["SLIDESHOW_FFMPEG"] = str(
     BASE_DIR / "tools" / "ffmpeg" / "ffmpeg.exe"
@@ -1345,25 +1511,15 @@ if __name__ == "__main__":
 
         if os.environ.get("PROMPTORIA_UPDATE_RESTART") != "1":
             threading.Thread(target=open_browser_when_ready, daemon=True).start()
-        # Muse専用ポート。既存APIや管理画面には転送しない。
-        def muse_only(environ, start_response):
-            if not environ.get("PATH_INFO", "").startswith("/api/muse/"):
-                start_response("404 Not Found", [("Content-Type", "text/plain")])
-                return [b"Not found"]
-            environ["prompt_list.muse_only"] = True
-            return app(environ, start_response)
-
         try:
-            muse_port = int(CONFIG["muse_port"])
-            muse_host = tailscale_ipv4() if CONFIG["tailscale"] is True else "127.0.0.1"
-            muse_server = create_server(muse_only, host=muse_host, port=muse_port,
-                                        threads=2, max_request_body_size=MUSE_REQUEST_LIMIT,
-                                        connection_limit=32, channel_timeout=30)
-            threading.Thread(target=muse_server.run, daemon=True).start()
-            app.config["EXTERNAL_API_URL"] = f"http://{muse_host}:{muse_port}"
-            print(f"Muse API: http://{muse_host}:{muse_port}")
+            host = tailscale_ipv4() if CONFIG["tailscale"] else None
+            for name, target in listener_targets(CONFIG, host).items():
+                try:
+                    start_listener(name, target, CONFIG)
+                except Exception as exc:
+                    print(f"{name} APIを起動できません: {exc}", file=sys.stderr)
         except Exception as exc:
-            print(f"Muse APIを起動できません: {exc}", file=sys.stderr)
+            print(f"APIを起動できません: {exc}", file=sys.stderr)
         server.run()
 
     except Exception as exc:

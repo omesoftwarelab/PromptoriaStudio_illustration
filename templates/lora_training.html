@@ -4,13 +4,14 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>LoRA学習</title>
-        <link rel="stylesheet" href="/static/common/navigation.css">
+        {% if not mobile_training %}<link rel="stylesheet" href="/static/common/navigation.css">{% endif %}
         <link rel="stylesheet" href="/static/lora_training/style.css">
         <link rel="stylesheet" href="/static/common/project_explorer.css">
+        {% if mobile_training %}<link rel="stylesheet" href="/static/mobile/navigation.css"><link rel="stylesheet" href="/static/mobile/training.css">{% endif %}
     </head>
-    <body>
+    <body{% if mobile_training %} class="mobile-training"{% endif %}>
         <header class="studio-header">
-            {% include 'common/navigation.html' %}
+            {% if mobile_training %}{% include 'mobile/navigation.html' %}{% else %}{% include 'common/navigation.html' %}{% endif %}
             <h1>LoRA学習</h1>
             <button id="refresh">接続確認</button>
             <button id="defaults">デフォルト設定取得</button>
@@ -24,13 +25,18 @@
                             <button type="button" id="presetSave">設定を保存</button>
                             <button type="button" id="presetOpen">設定を開く</button>
                         </div>
+                        {% if mobile_training %}<details open><summary>学習データ</summary>{% endif %}
                         <div class="field">保存済み学習データ<select id="project" aria-label="保存済み学習データ">
                                 <option value="">選択してください</option>
                             </select>
                         </div>
-                        <div class="field">外部学習データフォルダ（指定時はこちらを使用）<span class="actions"><input id="directory" aria-label="外部学習データフォルダ" placeholder="絶対パス" style="flex:1"><button type="button" id="directoryBrowse">参照</button></span></div>
                         <div id="datasetStatus" role="status"></div>
-                        <div id="fields"></div>
+                        {% if mobile_training %}</details>{% endif %}
+                        <div id="fields">{% if mobile_training %}
+                            {% for key, label in [('model','モデル'),('basic','基本設定'),('network','ネットワーク'),('optimizer','最適化'),('precision','精度')] %}
+                            <details><summary>{{ label }}</summary><div data-training-group="{{ key }}"></div></details>
+                            {% endfor %}
+                        {% endif %}</div>
                     </fieldset>
                 </form>
             </section>
@@ -56,6 +62,6 @@
         {% include 'common/project_explorer.html' %}
         <script src="/static/common/project_explorer.js"></script>
         <script src="/static/lora_training/app.js"></script>
-        <script src="/static/common/navigation.js"></script>
+        {% if not mobile_training %}<script src="/static/common/navigation.js"></script>{% endif %}
     </body>
 </html>

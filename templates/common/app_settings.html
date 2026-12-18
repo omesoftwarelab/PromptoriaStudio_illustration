@@ -1,9 +1,18 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='common/app_settings.css') }}">
 <div id="networkSettingsPanel" class="app-settings" hidden>
   <form id="appSettingsForm" hidden>
-    <label class="app-setting-row"><span>Tailscale接続<small>外部操作API専用</small></span><input type="checkbox" id="settingTailscale" class="app-switch"></label>
+    <label class="app-setting-row"><span>Tailscale接続<small>外部操作API・Mobile Viewer</small></span><input type="checkbox" id="settingTailscale" class="app-switch"></label>
     <label class="app-setting-row">アプリケーションポート<input id="settingPort" type="number" min="1" max="65535" required></label>
     <label class="app-setting-row">外部操作APIポート<input id="settingMusePort" type="number" min="1" max="65535" required></label>
+    <label class="app-setting-row">Mobile Web UIポート<input id="settingMobilePort" type="number" min="1" max="65535" required></label>
+    <h2>Mobile Web UI 認証</h2>
+    <label class="app-setting-row">ユーザー名<input id="settingMobileUsername" maxlength="128" autocomplete="username"></label>
+    <label class="app-setting-row">パスワード<input id="settingMobilePassword" type="password" maxlength="256" autocomplete="new-password"></label>
+    <section id="mobileConnection" hidden>
+      <h2>Mobile Web UI 接続先</h2>
+      <div class="mobile-url-row"><input id="mobileConnectionUrl" readonly aria-label="Mobile Web UI 接続先"><button type="button" id="mobileConnectionCopy">コピー</button></div>
+      <img id="mobileConnectionQr" alt="Mobile Viewer QRコード">
+    </section>
     <p id="appSettingsMessage" role="status" aria-live="polite"></p>
     <div class="modal-actions"><button type="submit" class="button primary" id="saveAppSettings" disabled>保存</button></div>
   </form>

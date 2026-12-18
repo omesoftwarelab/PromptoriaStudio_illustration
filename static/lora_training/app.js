@@ -1,9 +1,10 @@
 (() => {
     'use strict';
     const $ = id => document.getElementById(id), controls = new Map();
-    let ready = false, active = false, loadedJob = null, requestPending = false, startError = false;
+    let ready = false, active = false, requestPending = false, startError = false;
+    const mobile = document.body.classList.contains('mobile-training');
     const api = async (path, body) => {
-        const r = await fetch('/lora-training/api/' + path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const r = await fetch((mobile ? '/mobile/training/api/' : '/lora-training/api/') + path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json', ...(mobile ? {'X-Mobile-Action': '1'} : {}) }, body: JSON.stringify(body) });
         const d = await r.json();
         if (!r.ok) throw Error(d.error || r.status);
         return d;
@@ -19,7 +20,7 @@
     }
     function restore(d) {
         if (!d) return;
-        for (const k of ['project', 'directory']) if (d[k] !== undefined) $(k).value = d[k];
+        if (d.project !== undefined) $('project').value = d.project;
         for (const [k, c] of controls) {
             if (d.settings[k] === undefined) continue;
             if (c.type === 'checkbox') c.checked = d.settings[k]; else c.value = d.settings[k];
@@ -46,10 +47,10 @@
         lock();
         const box = $('datasetStatus');
         box.textContent = '';
-        if (!$('project').value && !$('directory').value.trim()) return null;
+        if (!$('project').value) return null;
         box.textContent = '学習データ確認中';
         try {
-            const d = await api('dataset/check', { project: $('project').value, directory: $('directory').value.trim() });
+            const d = await api('dataset/check', { project: $('project').value });
             if (seq !== checkSequence) return null;
             datasetValid = !d.errors.length;
             box.dataset.level = d.errors.length ? 'error' : d.warnings.length ? 'warning' : 'ok';
@@ -64,6 +65,14 @@
         } finally {
             if (seq === checkSequence) lock();
         }
+    }
+
+    function groupFor(key) {
+        if (['model', 'vae', 'text encoder'].includes(key)) return 'model';
+        if (['network rank', 'network alpha'].includes(key)) return 'network';
+        if (['train optimizer', 'train lr scheduler'].includes(key)) return 'optimizer';
+        if (['train model precision', 'train lora precision', 'save precision'].includes(key)) return 'precision';
+        return 'basic';
     }
 
     // 学習設定の取得と入力欄の構築。
@@ -128,11 +137,11 @@
                         }
                         l.append(row);
                     }
-                    $('fields').append(l);
+                    (mobile ? document.querySelector(`[data-training-group="${groupFor(f.key)}"]`) : $('fields')).append(l);
                     controls.set(f.key, c);
                 }
                 ready = true;
-                if (loadedJob) restore(loadedJob); else if ($('project').value) controls.get('save lora name').value = $('project').value;
+                if ($('project').value) controls.get('save lora name').value = $('project').value;
             } else if (reset) {
                 for (const f of d.fields) {
                     const c = controls.get(f.key);
@@ -174,18 +183,13 @@
         try {
             const d = await api('status');
             active = requestPending || ['submitting', 'queued', 'preparing', 'running', 'stopping', 'unknown'].includes(d.state);
-            if (active && d.settings && !loadedJob) {
-                loadedJob = d.settings;
-                restore(loadedJob);
-            }
-            if (!active) loadedJob = null;
             lock();
             if (!requestPending && !(startError && d.state === 'idle')) $('state').textContent = ({ idle: '待機中', submitting: '開始要求送信中', queued: '実行開始待ち', preparing: '処理開始・学習ログ待ち', running: '学習中', stopping: '停止要求中', unknown: '状態不明（Forge Neoを確認）', completed: '完了', stopped: '停止', failed: '失敗' })[d.state] || d.state;
             $('notice').textContent = d.notice || '';
             $('progress').max = d.total || 1;
             $('progress').value = d.step;
             $('steps').textContent = `${d.step} / ${d.total} steps`;
-            $('stop').disabled = $('saveStop').disabled = d.state !== 'running';
+            $('stop').disabled = $('saveStop').disabled = !['preparing', 'running'].includes(d.state);
             $('elapsed').textContent = `経過時間: ${Math.floor(d.elapsed / 60)}分 ${d.elapsed % 60}秒`;
             if (d.state !== 'idle' && d.message && !requestPending) $('message').textContent = d.state === 'running' ? '学習ログ取得済み' : d.message;
             graph(d.points);
@@ -196,34 +200,12 @@
             setTimeout(poll, 2000);
         }
     }
-    $('directoryBrowse').onclick = async () => {
-        const b = $('directoryBrowse');
-        b.disabled = true;
-        try {
-            const d = await api('directory/browse', { path: $('directory').value.trim() });
-            if (d.path) {
-                $('directory').value = d.path;
-                validate();
-            }
-        } catch (e) {
-            $('message').textContent = e.message;
-        } finally {
-            b.disabled = false;
-        }
-    };
     $('refresh').onclick = async () => {
-        await connection();
+        if (await connection() && !ready) await load();
     };
     $('defaults').onclick = async () => {
         if (confirm('現在の学習設定をデフォルト値に置き換えますか？')) await load(true);
     };
-    $('directory').addEventListener('input', () => {
-        datasetValid = false;
-        ++checkSequence;
-        lock();
-        $('datasetStatus').textContent = 'フォルダ指定を確認してください。';
-    });
-    $('directory').addEventListener('change', validate);
     $('project').onchange = () => {
         if (controls.has('save lora name')) controls.get('save lora name').value = $('project').value;
         validate();
@@ -266,7 +248,7 @@
 
     // 現在の入力値を API に渡す形式にまとめる。
     function collect() {
-        return { project: $('project').value, directory: $('directory').value.trim(), settings: Object.fromEntries([...controls].map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) };
+        return { project: $('project').value, settings: Object.fromEntries([...controls].map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) };
     }
     let currentPreset = '';
     const presetExplorer = ProjectExplorer.create($('projectDialog'), {
