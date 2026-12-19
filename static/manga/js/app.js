@@ -279,7 +279,11 @@ await action(async () => {
     state = await api('/state');
     await editor.loadFonts();
     await pageEditor.loadFonts();
-    for (const l of d.templates) {
+    const showLayouts = category => {
+    $('layouts').replaceChildren();
+    $('layoutManga').setAttribute('aria-pressed', String(category === 'manga'));
+    $('layoutMagazine').setAttribute('aria-pressed', String(category === 'magazine'));
+    for (const l of d.templates.filter(l => (l.category || 'manga') === category)) {
         const b = document.createElement('button');
         b.append(mini(l), document.createTextNode(l.label));
         b.onclick = () => action(async () => {
@@ -290,6 +294,10 @@ await action(async () => {
         });
         $('layouts').append(b);
     }
+    };
+    $('layoutManga').onclick = () => showLayouts('manga');
+    $('layoutMagazine').onclick = () => showLayouts('magazine');
+    showLayouts(d.templates.find(l => l.id === state.layout)?.category || 'manga');
     render();
 });
 setInterval(() => {
@@ -627,7 +635,7 @@ async function exportBlob(width, height) {
     try {
         for (const p of state.panels) {
             const [x, y, w, h] = p.rect.map((v, i) => v * (i % 2 ? ph : pw));
-            const border = 2 * factor;
+            const border = state.layout.startsWith('mag_') ? 0 : 2 * factor;
             ctx.save();
             ctx.translate(margin + x, margin + y);
             ctx.fillStyle = '#222';
@@ -637,7 +645,7 @@ async function exportBlob(width, height) {
             ctx.beginPath();
             ctx.rect(0, 0, iw, ih);
             ctx.clip();
-            ctx.fillStyle = '#eee';
+            ctx.fillStyle = border ? '#eee' : 'white';
             ctx.fillRect(0, 0, iw, ih);
             if (p.image && p.image.visible !== false) {
                 const img = [...page.children].find(b => b.dataset.pid === p.id)?.querySelector('img');

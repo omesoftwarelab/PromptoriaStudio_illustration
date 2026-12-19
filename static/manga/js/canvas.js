@@ -48,6 +48,8 @@ export function draw(el, state, selected, choose, drop, move, editor, canDrag, b
             el.append(b);
         }
         b.classList.toggle('selected', p.id === selected);
+        b.style.borderWidth = state.layout.startsWith('mag_') ? '0' : '';
+        b.style.background = state.layout.startsWith('mag_') && p.image ? 'white' : '';
         place(b, p.rect);
         let img = b.querySelector('img');
         let label = b.querySelector('.panel-label');

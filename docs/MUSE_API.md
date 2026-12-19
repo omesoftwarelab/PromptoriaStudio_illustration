@@ -104,28 +104,28 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 エラー応答は通常 `{"error":"..."}`。400入力不正、401無効または認証不一致、403権限不足、404対象なし、409競合・実行中・上限、413本文サイズ、429頻度・日次上限、502 Forge一覧取得失敗、507ストレージ制限。エラーを報告し、無断で設定変更や繰り返し生成をしない。背景除去・ZIP保存の外部APIは現時点ではない。
 
-## 漫画作成（第1段階）
+## 漫画作成
 
 既存の認証・権限・レート制限を使用する。編集中の漫画は単一の作業状態として保存される。
 
-- `GET /api/muse/manga/templates` — コマ割り一覧（read）。rect は左、上、幅、高さの相対座標。
+- `GET /api/muse/manga/templates` — レイアウト一覧（read）。各テンプレートの `id`, `label`, `category`（manga / magazine）, `purpose`, `border`, `panels` を取得する。panels の各矩形は左、上、幅、高さの相対座標。分類は選択の補助であり、どちらも既存の PUT /layout で選択できる。
 - `GET /api/muse/manga/state` — 編集状態と revision（read）。panels の順序は右から左、上から下。
 - `PUT /api/muse/manga/layout` — `{"revision":0,"layout":"grid4","replace":true}`（edit、異なるテンプレートへの変更にはdeleteも必要）。異なるテンプレートへの変更は既存コマを破棄する。
 - `GET /api/muse/manga/panels/<id>` — コマ取得（read）。
 - `PATCH /api/muse/manga/panels/<id>` — `{"revision":1,"positive":"...","negative":"..."}`（edit）。指定項目のみ変更する。
 
-変更前に最新 revision を取得すること。不一致は HTTP 409。画像生成、文字レイヤー、名前付きプロジェクト、画像出力は未実装。
+変更前に最新 revision を取得すること。不一致は HTTP 409。
 
-## 漫画作成（第2段階：画像配置）
+### コマ内画像の配置
 
 - `POST /api/muse/manga/panels/<id>/image` (edit): multipart/form-data の `revision` と `image`（画像ファイル）。画像をPNGに変換して配置し、位置・拡大率を初期化する。アップロード上限32MiB、3200万画素。差し替えにはdelete権限も必要で、旧配置画像を削除する。
 - `GET /api/muse/manga/panels/<id>/image` (images): 現在の配置画像PNG。
 - `DELETE /api/muse/manga/panels/<id>/image` (delete): JSON `{"revision":1}`。配置画像のみ削除する。
 - `PATCH /api/muse/manga/panels/<id>/transform` (edit): JSON `{"revision":1,"scale":1.2,"x":0.1,"y":-0.1}`。指定項目のみ変更。scale はコマを覆う初期表示に対する倍率（0.1〜10）、x/y はコマ幅/高さに対する移動量（-10〜10）。
 
-状態の panels に image（id,width,height）と transform（scale,x,y）が追加される。未配置の場合は省略される。画像は usr-data/manga/images に保存する。コマ割り変更時は旧配置画像も削除する。元のアップロードファイルは変更しない。生成機能は未実装。
+状態の panels に image（id,width,height）と transform（scale,x,y）が追加される。未配置の場合は省略される。画像は usr-data/manga/images に保存する。コマ割り変更時は旧配置画像も削除する。全体企画と自由配置画像・文字・吹き出し・page_orderは保持する。元のアップロードファイルは変更しない。
 
-### 漫画作成 第3段階
+### 画像生成
 - GET `/api/muse/manga/sizes`: 現行のサイズプリセット（Forge Neo接続不要）。
 - GET `/api/muse/manga/capabilities`: 既存の生成設定・モデル・LoRA・サンプラー・スケジューラ一覧。
 - PATCH `/api/muse/manga/panels/{id}`: `revision` と `settings`（部分更新、settings権限が必要）。既存の生成設定と同じキー・制約。`seeds` は1要素のみ。`loras` は既存のタグ文字列または配列。例: `{"revision":3,"settings":{"width":1024,"height":576,"seeds":[123456]}}`。
@@ -133,28 +133,28 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 - GET `/api/muse/manga/jobs/{job_id}`: running/completed/failed。完了後にstateを再取得。生成中に対象コマが変更された場合は反映しない。成功時のみ画像を差し替え、配置を初期化する。
 - 拡大率のAPI・保存値は従来通り0.1～10。UIのみ対数変換。
 
-### 漫画作成 第4段階
+### 企画と一括生成
 - GET `/api/muse/manga/plan` (read): 漫画全体の企画とrevision。
 - PATCH `/api/muse/manga/plan` (edit): `{"revision":3,"plan":{"theme":"...","title":"...","story":"...","characters":"...","style":"..."}}`。部分更新。各値は文字列（最大10000文字）。
-- PATCH `/api/muse/manga/panels/{id}`: 既存項目に `plan` を追加。`scene`, `role`, `composition`, `dialogue`, `narration`, `balloon_notes` は文字列（最大10000文字）、部分更新。文字の描画はまだ行わない。
+- PATCH `/api/muse/manga/panels/{id}`: 既存項目に `plan` を追加。`scene`, `role`, `composition`, `dialogue`, `narration`, `balloon_notes` は文字列（最大10000文字）、部分更新。企画の文字列は描画されない。実際の描画には文字・吹き出しレイヤーを追加する。
 - GET state に全体と各コマのplanを含む。既存データは空のplanとして読み込む。コマ割り変更時は全体の企画を維持し、コマ別企画を破棄する。
 - POST `/api/muse/manga/generate` (generate): `{"revision":3,"request_id":"新規32桁小文字16進数","panel_ids":["コマID"]}`。panel_ids省略時は全コマを読み順に生成。指定時は指定順。202でjob_id、total、completed、resultsを返す。既存ロックを全処理で保持し、日次予約枚数に全対象を計上する。途中失敗時は停止し、成功済み画像と未生成コマの旧画像は保持する。GET jobsで進捗確認。再試行は未完了コマのみを対象に新しいrequest_idで行う。通信不明時は同じIDで再送する。中断APIは未実装。
 - 漫画制作・修正の指示を受けた場合は、操作前に `GET /api/muse/manga/guide` (read) で制作用指示文を取得し、その手順に従う。同じ接続先・Bearer認証を使用する。応答はMarkdown（UTF-8）。ファイル添付は不要。
 
 
-### 漫画の文字・吹き出し（第5段階）
+### コマ内の文字・吹き出し
 すべて `/api/muse/manga` 以下。GET `/fonts` はユーザーフォント名とURLを返す。GET `/panels/{id}/layers` は layers と revision。POST 同URL は `{ "revision": 0, "layer": {...} }` で追加。PUT 同URL は `{ "revision": 0, "layers": [...] }` で全置換・順序変更（既存IDを保持）。PATCH `/panels/{id}/layers/{layer_id}` は revision と layer（変更フィールドのみ、id/type不可）。DELETE 同URL は revision。追加・編集・全置換はedit、DELETEはdelete、全置換で既存IDを削除する場合はdeleteも必要。GETはread。更新応答は最新の全state。
 
-レイヤーは配列順に背面から前面へ描画。最大32個/コマ。共通: type=text または balloon、x,y は中心位置（0〜1、左上原点）、strokeColor=#RRGGBB、strokeWidth=短辺比（0〜0.05）。id省略時は自動生成。
+レイヤーは配列順に背面から前面へ描画。最大32個/コマ。自由配置の文字・吹き出しも合計32個まで。共通: type=text または balloon、x,y は中心位置（0〜1、左上原点）、strokeColor=#RRGGBB、strokeWidth=短辺比（0〜0.05）。id省略時は自動生成。
 - text: text（200文字、1行60文字、12行まで）、fontFamily（sans-serif/serif/monospace または /fonts の名前）、fontSize（短辺比0.01〜0.25）、writingMode=horizontal/vertical、color=#RRGGBB。改行で行・列を分ける。自動折り返しなし。
 - balloon: balloonType=ellipse/roundRect/rect/cloud/thought/burst、width,height（コマ比0.05〜1）、fillColor=#RRGGBB、hasTail（真偽値）、tailX,tailY（中心からのコマ幅・高さ比、-1〜1）。
 例: PUT layers に以下の配列と最新revisionを送る。
 ```json
 [{"type":"balloon","x":0.7,"y":0.25,"width":0.5,"height":0.35,"balloonType":"ellipse","tailX":-0.15,"tailY":0.25},{"type":"text","text":"こんにちは","x":0.7,"y":0.25,"fontSize":0.055,"writingMode":"vertical","strokeWidth":0}]
 ```
-ナレーションは hasTail=false の rect と text の組み合わせ。文字は吹き出しと独立したレイヤー。再生成でレイヤーは保持される。完成画像出力は未実装。
+ナレーションは hasTail=false の rect と text の組み合わせ。文字は吹き出しと独立したレイヤー。再生成でレイヤーは保持される。
 
-### 漫画プロジェクト・PNG出力（第6段階）
+### 漫画プロジェクト・PNG出力
 
 すべて `/api/muse/manga` 以下。既存のBearer認証を使用。権限は操作別に確認する。変更前に `/state` の最新revisionを取得する。画像生成中はプロジェクトの保存・切替・削除・出力を行わない。
 
@@ -168,6 +168,41 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 - `GET /exports/{id}/image`: 完成PNG取得（images）。
 
 PNG出力は漫画作成ページを開いているブラウザが既存の文字描画処理を使って実行する。ページを閉じている間はpendingのまま。編集状態のrevisionが変わると未処理の要求はfailedになる。ブラウザ内部用の `GET /exports/pending` と `POST /exports/{id}`（multipart image）は通常Museから呼ばない。プロジェクトの切替・上書き・削除はユーザーの指示に従う。保存・出力サイズは生成画像サイズとは独立している。
+
+### ページ単位の自由配置画像
+
+`GET /api/muse/manga/state` の `page_images` はコマから独立した画像一覧（背面から前面）です。
+- `POST /api/muse/manga/page-images`: multipart/form-data の `revision` と `image` で画像追加（edit）。
+- `GET /api/muse/manga/page-images/{id}`: PNG取得（images）。
+- `PATCH /api/muse/manga/page-images/{id}`: JSONの `revision` と変更する `x`, `y`, `scale`, `rotation`, `order`（edit）。中心座標はページ全体に対する比率、scaleはページに収まる最大サイズに対する倍率（0.01～10）、rotationは時計回りの度数（-360～360）、orderは画像同士の背面から0始まりの整数。文字・吹き出しとの順序は下記page-orderを使用。x,yは-10～10。
+- `DELETE /api/muse/manga/page-images/{id}`: JSONの `revision` で削除（delete）。
+
+自由配置画像はコマより前面に描画され、プロジェクト保存・PNG出力に含まれます。コマ割り変更では保持されます。
+
+### ページ単位の文字・吹き出し
+- `GET /api/muse/manga/page-layers` (read): ページレイヤー一覧。
+- `POST /api/muse/manga/page-layers` (edit): `revision`, `layer`。既存のコマ内レイヤーと同じ定義。座標・幅・高さはページ全体、文字サイズ・線幅はページ短辺を基準とする。
+- `PATCH /api/muse/manga/page-layers/{id}` (edit): `revision`, `layer` (変更項目)。
+- `DELETE /api/muse/manga/page-layers/{id}` (delete): `revision`。
+- `PUT /api/muse/manga/page-order` (edit): `revision`, `order` (自由配置画像・文字・吹き出しの全IDを背面から順に並べた配列)。最新stateの `page_order` を使用する。
+- `state.page_layers` と `state.page_order` は保存・PNG出力に含まれる。コマ内レイヤーとは独立する。
+
+### 背景除去
+- `POST /api/muse/manga/background-remove`: JSON `revision`, `source` (`panel` または `page-image`), `id` (コマIDまたは自由配置画像ID)。images と edit 権限が必要。既存の背景除去処理で透過PNGを生成し、元画像を保持したまま自由配置画像として追加する。返却値は更新後の状態。追加画像は `page_images` と `page_order` の末尾。処理中に状態が変更された場合は409。背景除去処理の制限に従う。
+
+### 表示・非表示
+既存の PATCH API に `visible` (JSON boolean) を指定できます。省略時は既存状態を保持し、旧プロジェクトで未設定の場合は表示します。
+- コマ内画像: `/panels/<pid>/transform` に `{"revision": revision, "visible": false}`。状態は `panel.image.visible`。
+- 自由配置画像: `/page-images/<id>` に同じ形式。
+- コマ内文字・吹き出し: `/panels/<pid>/layers/<lid>` に `{"revision": revision, "layer": {"visible": false}}`。
+- 自由配置文字・吹き出し: `/page-layers/<lid>` に同じ形式。
+`true` で再表示します。非表示は削除ではなく、保存され、PNG出力から除外されます。
+
+### 画像の切り抜き
+- `POST /api/muse/manga/crop`: JSON `revision`, `source` (`panel` または `page-image`), `id`, `shape` (`circle`, `ellipse`, `rectangle`), `box` (`[x,y,width,height]`、元画像左上基準の整数ピクセル)。円形は幅と高さを同じにする。範囲は元画像内。images と edit 権限が必要。元画像を保持し、切り抜いた透過PNGを自由配置画像として追加する。返却値は更新後の状態。
+
+追加・加工で作成された自由配置画像は中心 `(0.5, 0.5)`、`scale: 0.5`、`rotation: 0` で初期配置される。更新応答の `page_images` から新規レイヤーIDを取得する。`image.id` は画像ファイルのIDであり、操作対象のレイヤーIDとは異なる。自由配置画像の追加は32MiBのリクエスト上限、3200万画素の画像上限に従う。
+
 
 ## キャラLoRA用API
 保存済み `.loraproj` を操作する。ブラウザ内の未保存状態にはアクセスしない。最大5枚の参考画像を含むプロジェクトを先に人間が保存し、Museは取得したプロジェクトを更新する。完了後、人間が開き直して確認し、既存のダウンロードボタンでZIPを出力する。

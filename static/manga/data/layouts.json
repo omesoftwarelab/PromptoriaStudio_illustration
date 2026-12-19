@@ -15,7 +15,10 @@
         1,
         0.49
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "縦2コマ",
+    "border": true
   },
   {
     "id": "vertical3",
@@ -39,7 +42,10 @@
         1,
         0.32
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "縦3コマ",
+    "border": true
   },
   {
     "id": "vertical4",
@@ -69,7 +75,10 @@
         1,
         0.235
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "縦4コマ",
+    "border": true
   },
   {
     "id": "grid4",
@@ -99,7 +108,10 @@
         0.49,
         0.49
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "均等4コマ",
+    "border": true
   },
   {
     "id": "top3",
@@ -123,7 +135,10 @@
         0.49,
         0.44
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "上段大コマ",
+    "border": true
   },
   {
     "id": "bottom3",
@@ -147,7 +162,10 @@
         1,
         0.54
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "下段大コマ",
+    "border": true
   },
   {
     "id": "mixed4",
@@ -177,7 +195,10 @@
         1,
         0.32
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "変則4コマ",
+    "border": true
   },
   {
     "id": "mixed5",
@@ -213,7 +234,10 @@
         0.6,
         0.32
       ]
-    ]
+    ],
+    "category": "manga",
+    "purpose": "変則5コマ",
+    "border": true
   },
   {
     "id": "full1",
@@ -224,6 +248,246 @@
         0,
         1,
         1
+      ]
+    ],
+    "category": "manga",
+    "purpose": "全面1コマ",
+    "border": true
+  },
+  {
+    "id": "mag_cover",
+    "label": "表紙",
+    "category": "magazine",
+    "purpose": "全面写真とタイトル",
+    "border": false,
+    "panels": [
+      [
+        0,
+        0,
+        1,
+        1
+      ]
+    ]
+  },
+  {
+    "id": "mag_feature",
+    "label": "特集扉",
+    "category": "magazine",
+    "purpose": "大きな写真と下部の見出し",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.04,
+        0.92,
+        0.68
+      ]
+    ]
+  },
+  {
+    "id": "mag_model",
+    "label": "モデル紹介",
+    "category": "magazine",
+    "purpose": "左側の全身写真と右側の本文",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.04,
+        0.58,
+        0.92
+      ]
+    ]
+  },
+  {
+    "id": "mag_looks",
+    "label": "コーディネート",
+    "category": "magazine",
+    "purpose": "縦長写真3点",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.17,
+        0.29,
+        0.66
+      ],
+      [
+        0.355,
+        0.23,
+        0.29,
+        0.66
+      ],
+      [
+        0.67,
+        0.17,
+        0.29,
+        0.66
+      ]
+    ]
+  },
+  {
+    "id": "mag_items",
+    "label": "アイテム紹介",
+    "category": "magazine",
+    "purpose": "商品写真6点",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.14,
+        0.44,
+        0.19
+      ],
+      [
+        0.52,
+        0.14,
+        0.44,
+        0.19
+      ],
+      [
+        0.04,
+        0.42000000000000004,
+        0.44,
+        0.19
+      ],
+      [
+        0.52,
+        0.42000000000000004,
+        0.44,
+        0.19
+      ],
+      [
+        0.04,
+        0.7000000000000001,
+        0.44,
+        0.19
+      ],
+      [
+        0.52,
+        0.7000000000000001,
+        0.44,
+        0.19
+      ]
+    ]
+  },
+  {
+    "id": "mag_interview",
+    "label": "インタビュー",
+    "category": "magazine",
+    "purpose": "上部写真と下部の段組み本文",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.04,
+        0.92,
+        0.4
+      ]
+    ]
+  },
+  {
+    "id": "mag_street",
+    "label": "スナップ",
+    "category": "magazine",
+    "purpose": "写真4点と説明",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.14,
+        0.44,
+        0.34
+      ],
+      [
+        0.52,
+        0.14,
+        0.44,
+        0.34
+      ],
+      [
+        0.04,
+        0.5700000000000001,
+        0.44,
+        0.34
+      ],
+      [
+        0.52,
+        0.5700000000000001,
+        0.44,
+        0.34
+      ]
+    ]
+  },
+  {
+    "id": "mag_beauty",
+    "label": "ビューティー",
+    "category": "magazine",
+    "purpose": "大きな顔写真と小写真3点",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.04,
+        0.92,
+        0.6
+      ],
+      [
+        0.04,
+        0.78,
+        0.28,
+        0.17
+      ],
+      [
+        0.36,
+        0.78,
+        0.28,
+        0.17
+      ],
+      [
+        0.68,
+        0.78,
+        0.28,
+        0.17
+      ]
+    ]
+  },
+  {
+    "id": "mag_gallery",
+    "label": "ギャラリー",
+    "category": "magazine",
+    "purpose": "大小5点の写真",
+    "border": false,
+    "panels": [
+      [
+        0.04,
+        0.04,
+        0.57,
+        0.58
+      ],
+      [
+        0.65,
+        0.04,
+        0.31,
+        0.27
+      ],
+      [
+        0.65,
+        0.35,
+        0.31,
+        0.27
+      ],
+      [
+        0.04,
+        0.66,
+        0.44,
+        0.3
+      ],
+      [
+        0.52,
+        0.66,
+        0.44,
+        0.3
       ]
     ]
   }
