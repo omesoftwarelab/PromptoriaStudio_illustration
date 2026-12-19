@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 ROOT_FILES = {'.gitignore', 'app.py', 'start.bat', 'start-rikai.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
 REQUIRED_DOCS = {'docs/MUSE_API.md', 'docs/MUSE_MANGA_PROMPT.md', 'docs/MUSE_MAGAZINE_PROMPT.md', 'docs/MOBILE_VIEWER.md'}
-DIRS = {'routes', 'image_editor', 'static', 'templates'}
+EXCLUDED_DIRS = {'.github', 'installer'}
+EXCLUDED_FILES = {'.gitignore', 'build_release.py', 'version.json', 'update_manifest.json'}
 
 def build(tag, output, paths):
     if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
@@ -20,7 +21,7 @@ def build(tag, output, paths):
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in sorted(paths):
             p = Path(name)
-            if name not in ROOT_FILES and name not in REQUIRED_DOCS and p.parts[0] not in DIRS:
+            if name in EXCLUDED_FILES or p.parts[0] in EXCLUDED_DIRS:
                 continue
             if not re.fullmatch(r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+', name) or any(x in {'.','..','usr-data','runtime','cache','__pycache__','venv','.venv','config.json'} or x.startswith('.env') for x in p.parts) or re.search(r'\.(log|db|sqlite3|pyc)(-|$)',name):
                 raise ValueError(f'Protected or invalid path: {name}')
@@ -30,7 +31,7 @@ def build(tag, output, paths):
             data = source.read_bytes()
             files.append({'path': name, 'sha256': hashlib.sha256(data).hexdigest()})
             z.writestr(name, data)
-        missing = (ROOT_FILES | REQUIRED_DOCS) - {f['path'] for f in files}
+        missing = ((ROOT_FILES | REQUIRED_DOCS) - EXCLUDED_FILES) - {f['path'] for f in files}
         if missing:
             raise ValueError('Missing required files: ' + ', '.join(sorted(missing)))
         z.writestr('version.json', json.dumps({'version': tag[1:]}, indent=2))
