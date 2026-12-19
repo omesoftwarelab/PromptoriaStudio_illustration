@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ROOT_FILES = {'.gitignore', 'app.py', 'start.bat', 'start-rikai.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
-REQUIRED_DOCS = {'docs/MUSE_API.md', 'docs/MUSE_MANGA_PROMPT.md', 'docs/MOBILE_VIEWER.md'}
+REQUIRED_DOCS = {'docs/MUSE_API.md', 'docs/MUSE_MANGA_PROMPT.md', 'docs/MUSE_MAGAZINE_PROMPT.md', 'docs/MOBILE_VIEWER.md'}
 DIRS = {'routes', 'image_editor', 'static', 'templates'}
 
 def build(tag, output, paths):
