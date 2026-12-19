@@ -12,7 +12,7 @@
     <body>
 <header class="studio-header studio-manga">
             {% include "common/navigation.html" %}
-            <h1>漫画作成</h1><button id="newProject">新規作成</button><button id="saveProject">プロジェクト保存</button><button id="saveAs">名前を付けて保存</button><button id="openProject">プロジェクトを開く</button><button id="exportPng">PNG出力</button><button id="museMessage" type="button">Museとの連携メッセージ</button><span id="projectTitle"></span><span id="status" role="status"></span></header>
+            <h1>漫画作成</h1><button id="newProject">新規作成</button><button id="saveProject">プロジェクト保存</button><button id="saveAs">名前を付けて保存</button><button id="openProject">プロジェクトを開く</button><button id="exportPng">PNG出力</button><button id="exportAllPng">PNG一括出力</button><button id="exportPdf">PDF出力</button><button id="museMessage" type="button">Museとの連携メッセージ</button><span id="projectTitle"></span><span id="status" role="status"></span></header>
 <main>
             <aside class="manga-left">
                 <h2>コマ割り</h2>
@@ -46,6 +46,10 @@
                 </div></div>
             </aside>
         </main>
+        <section id="documentPages" aria-label="ページ管理">
+            <div id="documentPageActions"><button id="documentPageAdd">ページ追加</button><button id="documentPageDuplicate">複製</button><button id="documentPageDelete">削除</button></div>
+            <div id="documentPageList"></div>
+        </section>
 <dialog id="cropDialog">
     <h2>画像の切り抜き</h2>
     <div class="crop-layout">

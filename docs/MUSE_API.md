@@ -15,6 +15,7 @@ read（読み取り）、edit（編集）、delete（素材・編集要素の削
 | GET | /api/muse/guide | read |
 | GET | /api/muse/status | read |
 | GET | /api/muse/manga/guide | read |
+| GET | /api/muse/manga/magazine/guide | read |
 | GET | /api/muse/capabilities | read |
 | GET | /api/muse/samplers | read |
 | GET | /api/muse/schedulers | read |
@@ -106,7 +107,7 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 
 ## 漫画作成
 
-既存の認証・権限・レート制限を使用する。編集中の漫画は単一の作業状態として保存される。
+既存の認証・権限・レート制限を使用する。漫画・雑誌は共通の複数ページ作業状態として保存される。
 
 - `GET /api/muse/manga/templates` — レイアウト一覧（read）。各テンプレートの `id`, `label`, `category`（manga / magazine）, `purpose`, `border`, `panels` を取得する。panels の各矩形は左、上、幅、高さの相対座標。分類は選択の補助であり、どちらも既存の PUT /layout で選択できる。
 - `GET /api/muse/manga/state` — 編集状態と revision（read）。panels の順序は右から左、上から下。
@@ -115,6 +116,25 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 - `PATCH /api/muse/manga/panels/<id>` — `{"revision":1,"positive":"...","negative":"..."}`（edit）。指定項目のみ変更する。
 
 変更前に最新 revision を取得すること。不一致は HTTP 409。
+
+### ページ管理と対象ページの指定
+以下の相対パスは `/api/muse/manga` 以下。
+
+- `GET /pages` (read): `revision`, `page_id`（ブラウザの編集中ページ）, `page_sequence`（全ページIDの順序）, `pages`（各 `page_id`, `layout`）。
+- `POST /pages` (edit): JSONで最新 `revision` と `operation` を指定する。応答はGET /pagesと同形式。
+
+| operation | 追加フィールド | 動作・追加権限 |
+|---|---|---|
+| add | なし | 初期レイアウトの新規ページを末尾に追加 |
+| duplicate | page_id | 指定ページの直後に複製。images権限も必要 |
+| delete | page_id, confirm:true | 指定ページを削除。delete権限も必要。最後の1ページは削除不可 |
+| reorder | order | 全ページIDを重複なく並べた配列 |
+
+例: `{"revision":3,"operation":"add"}`。追加・複製後は応答のpage_sequenceを操作前と比較して新しいIDを取得する。Museのページ操作はブラウザの編集中ページを維持する。ただしそのページを削除した場合は隣接ページへ切り替わる。
+
+ページ固有のAPI（/state、/layout、/plan、/panels以下、/generate、/page-images以下、/page-layers以下、/page-order、/background-remove、/crop）にはクエリ `?page_id=対象ページID` を付ける。JSONやmultipartのフィールドではない。省略時はブラウザの編集中ページが対象になるため、Museは明示指定を原則とする。例: `PATCH /panels/{id}?page_id={page_id}`。コマ・レイヤーIDは対象ページのstateから取得する。stateのトップレベルは指定ページ、page_sequenceは文書全体の順序、inactive_pagesは他ページのデータ。企画planはページ単位。revisionは文書全体で共通であり、別ページの更新でも変化する。409時は対象ページを再取得し、変更内容を確認する。
+
+生成ジョブは開始時のpage_idを保持し、ブラウザのページ切り替えに影響されない。対象コマの削除・変更（設定、レイヤー等を含む）や対象ページの削除時は生成結果を反映せず失敗する。生成中もページ管理・編集は可能だが、対象コマの編集は完了まで避ける。生成はページ単位で要求し、ジョブ完了後に次のページを生成する。ジョブ確認はpage_id不要。背景除去は処理中に文書revisionが変わると409になる。
 
 ### コマ内画像の配置
 
@@ -134,12 +154,12 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 - 拡大率のAPI・保存値は従来通り0.1～10。UIのみ対数変換。
 
 ### 企画と一括生成
-- GET `/api/muse/manga/plan` (read): 漫画全体の企画とrevision。
+- GET `/api/muse/manga/plan` (read): 対象ページの企画とrevision。
 - PATCH `/api/muse/manga/plan` (edit): `{"revision":3,"plan":{"theme":"...","title":"...","story":"...","characters":"...","style":"..."}}`。部分更新。各値は文字列（最大10000文字）。
 - PATCH `/api/muse/manga/panels/{id}`: 既存項目に `plan` を追加。`scene`, `role`, `composition`, `dialogue`, `narration`, `balloon_notes` は文字列（最大10000文字）、部分更新。企画の文字列は描画されない。実際の描画には文字・吹き出しレイヤーを追加する。
-- GET state に全体と各コマのplanを含む。既存データは空のplanとして読み込む。コマ割り変更時は全体の企画を維持し、コマ別企画を破棄する。
+- GET state に対象ページと各コマのplanを含む。既存データは空のplanとして読み込む。コマ割り変更時は全体の企画を維持し、コマ別企画を破棄する。
 - POST `/api/muse/manga/generate` (generate): `{"revision":3,"request_id":"新規32桁小文字16進数","panel_ids":["コマID"]}`。panel_ids省略時は全コマを読み順に生成。指定時は指定順。202でjob_id、total、completed、resultsを返す。既存ロックを全処理で保持し、日次予約枚数に全対象を計上する。途中失敗時は停止し、成功済み画像と未生成コマの旧画像は保持する。GET jobsで進捗確認。再試行は未完了コマのみを対象に新しいrequest_idで行う。通信不明時は同じIDで再送する。中断APIは未実装。
-- 漫画制作・修正の指示を受けた場合は、操作前に `GET /api/muse/manga/guide` (read) で制作用指示文を取得し、その手順に従う。同じ接続先・Bearer認証を使用する。応答はMarkdown（UTF-8）。ファイル添付は不要。
+- 漫画制作・修正の指示を受けた場合は、操作前に `GET /api/muse/manga/guide` (read) で制作用指示文を取得し、その手順に従う。同じ接続先・Bearer認証を使用する。応答はMarkdown（UTF-8）。ファイル添付は不要。雑誌制作では `GET /api/muse/manga/magazine/guide` (read) を取得する。
 
 
 ### コマ内の文字・吹き出し
@@ -154,20 +174,22 @@ GETでプロジェクトを再取得し、imagesの各要素の `id`（画像ID�
 ```
 ナレーションは hasTail=false の rect と text の組み合わせ。文字は吹き出しと独立したレイヤー。再生成でレイヤーは保持される。
 
-### 漫画プロジェクト・PNG出力
+### 漫画・雑誌プロジェクトと出力
 
 すべて `/api/muse/manga` 以下。既存のBearer認証を使用。権限は操作別に確認する。変更前に `/state` の最新revisionを取得する。画像生成中はプロジェクトの保存・切替・削除・出力を行わない。
 
 - `GET /projects`: `projects`（id, title, updated_at）。
-- `POST /projects`: `{revision,title}` で新規保存（create）。上書き（overwrite）は `{revision,title,id,overwrite:true}`。同名の別プロジェクトは409。画像を含めて独立保存する。
+- `POST /projects`: `{revision,title}` で新規保存（create）。上書き（overwrite）は `{revision,title,id,overwrite:true}`。同名の別プロジェクトは409。全ページの編集情報・順序・画像を含めて独立保存する。旧1ページ形式も読み込める。
 - `POST /projects/{id}/open`: `{revision,replace:true}`。現在の編集状態を置換する（read、edit、既存作業がある場合はdeleteも必要）。
 - `POST /projects/new`: `{revision,replace:true}`。新しい編集状態を開始する（create、既存作業がある場合はdeleteも必要）。
 - `DELETE /projects/{id}`: `{revision}`。OSのごみ箱へ移動する（project_delete）。
-- `POST /exports`: `{revision,width,height}`。A4比率（210:297、許容差0.005）、各辺100px以上、3200万画素以下。images権限で出力要求を登録し、idとstatusを返す。
-- `GET /exports/{id}`: 状態確認（pending/completed/failed）。
-- `GET /exports/{id}/image`: 完成PNG取得（images）。
+- `POST /exports`: `{revision,width,height,format}`。formatは `png`（省略時の既定値）、`zip`（全ページPNG）、`pdf`（全ページPDF）。A4比率（210:297、許容差0.005）、各辺100px以上、1ページ3200万画素以下。images権限が必要。
+- PNGのみ `?page_id=対象ID` またはJSONの `page_id` で指定できる（クエリ優先）。省略時は編集中ページ。zip/pdfはpage_idを指定せず、page_sequence順で全ページを出力する。
+- 応答は `id,revision,width,height,status,format,page_ids`。例: `{"revision":12,"width":2100,"height":2970,"format":"pdf"}`。
+- `GET /exports/{id}` (read): 状態確認（pending/completed/failed）。
+- `GET /exports/{id}/file` (images): completedの出力ファイル取得。旧 `/exports/{id}/image` も利用可能。
 
-PNG出力は漫画作成ページを開いているブラウザが既存の文字描画処理を使って実行する。ページを閉じている間はpendingのまま。編集状態のrevisionが変わると未処理の要求はfailedになる。ブラウザ内部用の `GET /exports/pending` と `POST /exports/{id}`（multipart image）は通常Museから呼ばない。プロジェクトの切替・上書き・削除はユーザーの指示に従う。保存・出力サイズは生成画像サイズとは独立している。
+出力は漫画作成ページを開いているブラウザが描画する。閉じている間はpendingのまま。revisionが変わると未処理の要求はブラウザのpending確認時にfailedになる。ブラウザ内部用の `GET /exports/pending` と `POST /exports/{id}`（multipart image）は通常Museから呼ばない。結果送信のリクエスト上限は64MiB（multipartを含む）。容量超過時は解像度を下げる等、ユーザーの指定に従って対応する。ZIP内はpage_001.pngからの連番、PDFはA4縦の画像ベースで文字選択不可。保存・出力サイズは生成画像サイズとは独立する。保存・出力は文書全体のrevisionを使用する。プロジェクトの切替・上書き・削除はユーザーの指示に従う。
 
 ### ページ単位の自由配置画像
 

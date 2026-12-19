@@ -1,3 +1,4 @@
+import { pngArchive, rasterPdf } from './document_export.js';
 import { pageImageEditor, exportPageImages } from './page_images.js';
 import { layerEditor, paintLayers } from './layers.js';
 import { api } from './api.js';
@@ -267,6 +268,49 @@ window.addEventListener('beforeunload', e => {
 editor.onSelection(() => {
     if (state) renderImageOnly();
 });
+const thumbnailSource = p => '/api/muse/manga/editor-pages/image/' + p.image.id;
+const pageThumbs = new Map();
+let pageDragId = null;
+function pageData(p) {
+    return Object.fromEntries(['page_id','layout','plan','panels','page_images','page_layers','page_order'].map(k=>[k,p[k]]));
+}
+function pageOperation(operation, data={}) {
+    if (!state || busy || dragging || editQueue.length || !projectClean()) return;
+    action(async()=>{
+        const old=state.page_id;
+        state=await api('/editor-pages','POST',{revision:state.revision,operation,...data});
+        if(old!==state.page_id){selected=null;pageImages.clearSelection();pageLayerActive=false;expandedPanels.clear();collapsedPanels.clear();}
+        render();
+    });
+}
+$('documentPageAdd').onclick=()=>pageOperation('add');
+$('documentPageDuplicate').onclick=()=>pageOperation('duplicate',{page_id:state.page_id});
+$('documentPageDelete').onclick=()=>{if(confirm('現在のページを削除しますか？'))pageOperation('delete',{page_id:state.page_id,confirm:true});};
+function renderDocumentPages(){
+    const list=$('documentPageList'), pages=new Map([state,...state.inactive_pages].map(p=>[p.page_id,p]));
+    $('documentPageDelete').disabled=state.page_sequence.length===1;
+    for(const id of pageThumbs.keys())if(!pages.has(id))pageThumbs.delete(id);
+    const buttons=state.page_sequence.map((id,i)=>{
+        const snapshot=pageData(pages.get(id)), key=JSON.stringify(snapshot);
+        let entry=pageThumbs.get(id);
+        if(!entry){
+            const button=document.createElement('button'), canvas=document.createElement('canvas'), label=document.createElement('span');
+            canvas.width=100;canvas.height=141;button.append(canvas,label);button.draggable=true;
+            button.onclick=()=>pageOperation('select',{page_id:id});
+            button.ondragstart=e=>{pageDragId=id;e.dataTransfer.setData('text/plain',id);};
+            button.ondragend=()=>{pageDragId=null;};
+            button.ondragover=e=>{if(pageDragId)e.preventDefault();};
+            button.ondrop=e=>{e.preventDefault();const from=pageDragId;pageDragId=null;if(!from||from===id)return;const order=[...state.page_sequence], index=order.indexOf(id);order.splice(order.indexOf(from),1);order.splice(index,0,from);pageOperation('reorder',{order});};
+            entry={button,canvas,label,key:null};pageThumbs.set(id,entry);
+        }
+        entry.label.textContent=String(i+1);entry.button.setAttribute('aria-current',String(id===state.page_id));
+        if(entry.key!==key){entry.key=key;const target=entry;
+            exportBlob(100,141,snapshot,true).then(async blob=>{const url=URL.createObjectURL(blob);try{const img=new Image();img.src=url;await img.decode();if(target.key===key)target.canvas.getContext('2d').drawImage(img,0,0);}finally{URL.revokeObjectURL(url);}}).catch(()=>{if(target.key===key)target.key=null;});
+        }
+        return entry.button;
+    });
+    if(buttons.some((b,i)=>list.children[i]!==b)||list.children.length!==buttons.length)list.replaceChildren(...buttons);
+}
 await action(async () => {
     const d = await api('/templates');
     const sizes = await api('/sizes');
@@ -339,6 +383,7 @@ function renderImageOnly() {
     pageImages.render();
     renderPageLayers();
     renderPageItemList();
+    renderDocumentPages();
     const t = state.panels.find(p => p.id === selected)?.transform || { scale: 1 };
     $('scale').value = Math.round(t.scale*100);
     $('scaleValue').value = Math.round(t.scale*100);
@@ -622,7 +667,7 @@ $('openProject').onclick = () => {
 $('newProject').onclick = () => {
     if (!busy && replaceOK()) projectCall('/projects/new', 'POST', { replace: true }).catch(e => status(e.message));
 };
-async function exportBlob(width, height) {
+async function exportBlob(width, height, snapshot=state, thumbnail=false, mime='image/png') {
     const { renderLayers } = await import('./layers.js');
     await document.fonts.ready;
     const out = document.createElement('canvas');
@@ -631,11 +676,11 @@ async function exportBlob(width, height) {
     const ctx = out.getContext('2d');
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, width, height);
-    const page = $('page'), factor = width / page.offsetWidth, margin = 8 * factor, pw = width - 2 * margin, ph = height - 2 * margin;
+    const page = $('page'), factor = width / Math.max(1,page.offsetWidth), margin = 8 * factor, pw = width - 2 * margin, ph = height - 2 * margin;
     try {
-        for (const p of state.panels) {
+        for (const p of snapshot.panels) {
             const [x, y, w, h] = p.rect.map((v, i) => v * (i % 2 ? ph : pw));
-            const border = state.layout.startsWith('mag_') ? 0 : 2 * factor;
+            const border = snapshot.layout.startsWith('mag_') ? 0 : 2 * factor;
             ctx.save();
             ctx.translate(margin + x, margin + y);
             ctx.fillStyle = '#222';
@@ -648,7 +693,8 @@ async function exportBlob(width, height) {
             ctx.fillStyle = border ? '#eee' : 'white';
             ctx.fillRect(0, 0, iw, ih);
             if (p.image && p.image.visible !== false) {
-                const img = [...page.children].find(b => b.dataset.pid === p.id)?.querySelector('img');
+                const img = thumbnail ? new Image() : [...page.children].find(b => b.dataset.pid === p.id)?.querySelector('img');
+                if (thumbnail) img.src = thumbnailSource(p);
                 if (!img) throw Error('画像が見つかりません');
                 await img.decode();
                 const t = p.transform || { scale: 1, x: 0, y: 0 }, scale = Math.max(iw / img.naturalWidth, ih / img.naturalHeight) * t.scale, dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
@@ -657,8 +703,8 @@ async function exportBlob(width, height) {
             renderLayers(ctx, p, iw, ih);
             ctx.restore();
         }
-        await exportPageImages(ctx, state, width, height);
-        return await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(Error('PNG出力失敗')), 'image/png'));
+        await exportPageImages(ctx, snapshot, width, height, thumbnail ? thumbnailSource : undefined);
+        return await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(Error('画像出力失敗')), mime, 0.95));
     } finally {
         out.width = out.height = 0;
     }
@@ -675,6 +721,31 @@ $('exportPng').onclick = () => action(async () => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+async function exportDocument(format) {
+    if (!projectClean()) return;
+    const value = prompt('出力画像の横幅 (px)', '2100');
+    if (value === null) return;
+    const w = Number(value), h = Math.round(w * 297 / 210);
+    if (!Number.isInteger(w) || w < 100 || w * h > 32000000) throw Error('出力サイズが範囲外です');
+    const snapshot = structuredClone(state);
+    const pages = new Map([snapshot,...snapshot.inactive_pages].map(p=>[p.page_id,p]));
+    const images=[];
+    for (const id of snapshot.page_sequence) {
+        const p=pages.get(id);
+        if (!p) throw Error('ページが見つかりません');
+        images.push(await exportBlob(w,h,p,true,format==='pdf'?'image/jpeg':'image/png'));
+    }
+    const latest=await api('/state');
+    if (latest.revision!==snapshot.revision) throw Error('出力中に編集状態が変更されました');
+    const blob=format==='pdf'?rasterPdf(images,w,h):await pngArchive(images);
+    const url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url;
+    a.download=(snapshot.project_title || 'manga').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'')+'_manga_'+localExportTimestamp_static_manga_js_app_js()+'.'+format;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('exportAllPng').onclick=()=>action(()=>exportDocument('zip'));
+$('exportPdf').onclick=()=>action(()=>exportDocument('pdf'));
 async function processExports() {
     const d = await api('/exports/pending');
     for (const job of d.exports) {

@@ -98,12 +98,12 @@ export function pageImageEditor(api, action, getState, setState, canDrag, onSele
     $('pageImageDelete').onclick=()=>{if(current()&&confirm('この自由配置画像を削除しますか？'))action(async()=>setState(await api('/page-images/'+selected,'DELETE',{revision:getState().revision})));};
     return {render, current, select: id => { beforeSelect(); selected=id; }, hasSelection:()=>!!current(), clearSelection:()=>{selected=null;}};
 }
-export async function exportPageImages(ctx,state,w,h) {
+export async function exportPageImages(ctx,state,w,h,imageSource=src) {
     for(const id of state.page_order||[]) {
         const p=state.page_images.find(v=>v.id===id);
         if(!p){const l=state.page_layers.find(v=>v.id===id);if(l)renderLayers(ctx,{layers:[l]},w,h);continue;}
         if(p.visible===false)continue;
-        const img=new Image();img.src=src(p);await img.decode();
+        const img=new Image();img.src=imageSource(p);await img.decode();
         const [dw,dh]=dimensions(p,w,h);
         ctx.save();ctx.translate(p.x*w,p.y*h);ctx.rotate(p.rotation*Math.PI/180);ctx.drawImage(img,-dw/2,-dh/2,dw,dh);ctx.restore();
     }

@@ -289,3 +289,10 @@ main > aside input, main > aside select, main > aside textarea { min-width: 0; m
 #pageVisibilityActions,#panelLayerAdd { margin-top:4px; gap:3px; }
 #pageVisibilityActions button,#panelLayerAdd button { padding:4px; font-size:12px; }
 #pageVisibilityActions [hidden], #panelLayerAdd[hidden], #page_addText[hidden], #page_addBalloon[hidden] { display:none; }
+
+#documentPages { flex:none; background:#292b30; padding:5px 8px; border-top:1px solid #555; }
+#documentPageActions { display:flex; gap:4px; margin-bottom:4px; }
+#documentPageList { display:flex; gap:6px; overflow-x:auto; }
+#documentPageList button { flex:none; padding:3px; display:grid; justify-items:center; gap:2px; }
+#documentPageList button[aria-current="true"] { border-color:#479cff; background:#344c68; }
+#documentPageList canvas { width:50px; height:71px; background:white; }

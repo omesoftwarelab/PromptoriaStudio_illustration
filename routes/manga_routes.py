@@ -30,7 +30,8 @@ def path():
     return p/'state.json'
 
 def make_state(layout, revision):
-    return dict(plan={}, page_images=[], page_layers=[], page_order=[], revision=revision, layout=layout['id'], panels=[dict(id=uuid.uuid4().hex, rect=r, positive='', negative='', settings=copy.deepcopy(forge.DEFAULT), plan={}) for r in layout['panels']])
+    page_id = uuid.uuid4().hex
+    return dict(page_id=page_id, page_sequence=[page_id], inactive_pages=[], plan={}, page_images=[], page_layers=[], page_order=[], revision=revision, layout=layout['id'], panels=[dict(id=uuid.uuid4().hex, rect=r, positive='', negative='', settings=copy.deepcopy(forge.DEFAULT), plan={}) for r in layout['panels']])
 
 def state():
     p = path()
@@ -38,14 +39,37 @@ def state():
     if s is None:
         s = make_state(layouts()[0], 0)
         write(p,s)
-    s.setdefault('plan', {})
-    s.setdefault('page_images', [])
-    normalize_page(s)
-    for panel in s['panels']:
-        panel.setdefault('plan', {})
-        panel.setdefault('layers', [])
-        panel.setdefault('settings', copy.deepcopy(forge.DEFAULT))
+    legacy = 'page_id' not in s
+    normalize_document(s)
+    if legacy: write(p,s)
     return s
+
+
+def normalize_document(s):
+    # The active page remains at the top level for existing editor/API clients.
+    s.setdefault('page_id', uuid.uuid4().hex)
+    s.setdefault('inactive_pages', [])
+    s.setdefault('page_sequence', [s['page_id']] + [p['page_id'] for p in s['inactive_pages']])
+    for page in [s] + s['inactive_pages']:
+        page.setdefault('plan', {})
+        page.setdefault('page_images', [])
+        normalize_page(page)
+        for panel in page['panels']:
+            panel.setdefault('plan', {})
+            panel.setdefault('layers', [])
+            panel.setdefault('settings', copy.deepcopy(forge.DEFAULT))
+    return s
+
+
+def document_items(s):
+    for page in [s] + s.get('inactive_pages', []):
+        yield from page['panels']
+        yield from page.get('page_images', [])
+
+
+def document_has_content(s):
+    return bool(s.get('inactive_pages') or s.get('page_layers') or s.get('page_images') or s.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in s['panels']) or s.get('plan'))
+
 
 def check(d,s):
     if type(d.get('revision')) is not int or d['revision'] != s['revision']:
@@ -66,6 +90,17 @@ def manga_guide():
     response.headers['Cache-Control'] = 'no-store'
     return response
 
+@bp.get(BASE+'/magazine/guide')
+def magazine_guide():
+    with LOCK:
+        auth('read')
+    guide_path = Path(current_app.root_path) / 'docs' / 'MUSE_MAGAZINE_PROMPT.md'
+    if not guide_path.is_file():
+        fail('Magazine guide not found', 404)
+    response = send_file(guide_path, mimetype='text/markdown; charset=utf-8', conditional=False)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
 @bp.get(BASE+'/templates')
 def templates():
     with LOCK:
@@ -76,19 +111,128 @@ def templates():
 def get_state():
     with LOCK:
         auth('read')
-        return no_cache(state())
+        return no_cache(scoped_state())
+
+# Browser page management; Muse page-targeted editing is a separate stage.
+PAGE_FIELDS = ('page_id','layout','plan','panels','page_images','page_layers','page_order')
+
+def page_snapshot(s):
+    return {k:s[k] for k in PAGE_FIELDS}
+
+def select_page(s, page_id):
+    if page_id is None or page_id == s['page_id']:
+        return s
+    page_id = ident(page_id)
+    target = next((p for p in s['inactive_pages'] if p['page_id'] == page_id), None)
+    if target is None: fail('Page not found',404)
+    active = page_snapshot(s)
+    s['inactive_pages'] = [p for p in s['inactive_pages'] if p['page_id'] != page_id] + [active]
+    s.update(target)
+    return s
+
+
+def scoped_state(page_id=None):
+    s = state()
+    return select_page(s, request.args.get('page_id') if page_id is None else page_id)
+
+
+def write_scoped(s):
+    # Preserve the browser's active page, even when editing an inactive page.
+    active = state()['page_id']
+    stored = select_page(copy.deepcopy(s), active)
+    write(path(), stored)
+
+
+@bp.post(BASE+'/editor-pages')
+def editor_pages():
+    with LOCK:
+        if auth('edit'): fail('Browser only',403)
+        return manage_pages(body(), False)
+
+@bp.get(BASE+'/pages')
+def muse_pages():
+    with LOCK:
+        auth('read')
+        s=state()
+        return no_cache(page_listing(s))
+
+def page_listing(s):
+    pages={p['page_id']:p for p in [page_snapshot(s)]+s['inactive_pages']}
+    return dict(revision=s['revision'], page_id=s['page_id'], page_sequence=s['page_sequence'], pages=[dict(page_id=i, layout=pages[i]['layout']) for i in s['page_sequence']])
+
+@bp.post(BASE+'/pages')
+def muse_manage_pages():
+    with LOCK:
+        muse=auth('edit'); d=body(); op=d.get('operation')
+        if op not in ('add','duplicate','delete','reorder'): fail('Invalid operation')
+        if op=='delete': require_permissions(muse, 'delete')
+        if op=='duplicate': require_permissions(muse, 'images')
+        return manage_pages(d, True)
+
+def manage_pages(d, preserve_active):
+    s=state(); check(d,s)
+    op=d.get('operation'); pid=d.get('page_id'); order=s['page_sequence']
+    pages={p['page_id']:p for p in [page_snapshot(s)]+s['inactive_pages']}
+    active=s['page_id']; original_active=active; created=[]; removed=[]
+    try:
+        if op=='add':
+            new=page_snapshot(make_state(layouts()[0],s['revision']))
+            active=new['page_id']; pages[active]=new; order.append(active)
+        elif op=='duplicate':
+            if pid not in pages: fail('Page not found',404)
+            new=copy.deepcopy(pages[pid]); active=uuid.uuid4().hex; new['page_id']=active
+            for item in new['panels']+new['page_images']:
+                if item.get('image'):
+                    old=image_dir()/(ident(item['image']['id'])+'.png'); iid=uuid.uuid4().hex
+                    dest=image_dir()/(iid+'.png'); created.append(dest); shutil.copyfile(old,dest); item['image']['id']=iid
+            pages[active]=new; order.insert(order.index(pid)+1,active)
+        elif op=='select':
+            if pid not in pages: fail('Page not found',404)
+            if pid==active: return no_cache(s)
+            active=pid
+        elif op=='delete':
+            if pid not in pages or len(order)==1: fail('最後のページは削除できません')
+            if d.get('confirm') is not True: fail('Confirmation required')
+            idx=order.index(pid); order.remove(pid); old=pages.pop(pid)
+            removed=[image_dir()/(ident(i['image']['id'])+'.png') for i in old['panels']+old['page_images'] if i.get('image')]
+            if active==pid: active=order[min(idx,len(order)-1)]
+        elif op=='reorder':
+            new=d.get('order')
+            if not isinstance(new,list) or any(not isinstance(i,str) for i in new) or len(new)!=len(order) or set(new)!=set(order): fail('Invalid order')
+            order=new
+        else: fail('Invalid operation')
+        if preserve_active and original_active in pages: active=original_active
+        clean=s.get('saved_revision')==s['revision']
+        s.update(pages[active]); s['page_sequence']=order
+        s['inactive_pages']=[pages[i] for i in order if i!=active]
+        s['revision']+=1
+        if op=='select' and clean: s['saved_revision']=s['revision']
+        write(path(),s)
+    except Exception:
+        for f in created: f.unlink(missing_ok=True)
+        raise
+    for f in removed: f.unlink(missing_ok=True)
+    return no_cache(page_listing(s) if preserve_active else s)
+
+@bp.get(BASE+'/editor-pages/image/<iid>')
+def editor_page_image(iid):
+    with LOCK:
+        if auth('images'): fail('Browser only',403)
+        iid=ident(iid)
+        if not any(p.get('image',{}).get('id')==iid for p in document_items(state())): fail('Image not found',404)
+        return send_file(image_dir()/(iid+'.png'),mimetype='image/png',max_age=0)
 
 @bp.put(BASE+'/layout')
 def set_layout():
     with LOCK:
-        muse=auth('edit'); d=body(); s=state(); check(d,s)
+        muse=auth('edit'); d=body(); s=scoped_state(); check(d,s)
         layout=next((x for x in layouts() if x['id']==d.get('layout')),None)
         if layout is None: fail('Unknown layout')
         if s['layout']==layout['id']: return no_cache(s)
         if d.get('replace') is not True: fail('コマ割り変更には replace=true が必要です。')
         require_permissions(muse, 'delete')
         old_panels=s['panels']
-        new=make_state(layout,s['revision']+1); new['plan']=s['plan']; new['page_images']=s['page_images']; new['page_layers']=s['page_layers']; new['page_order']=s['page_order']; new.update({k:s[k] for k in ('project_id','project_title','saved_revision') if k in s}); s=new; write(path(),s)
+        new=make_state(layout,s['revision']+1); new['plan']=s['plan']; new['page_images']=s['page_images']; new['page_layers']=s['page_layers']; new['page_order']=s['page_order']; new.update({k:s[k] for k in ('project_id','project_title','saved_revision','page_id','page_sequence','inactive_pages') if k in s}); s=new; write_scoped(s)
         for p in old_panels:
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(s)
@@ -96,7 +240,7 @@ def set_layout():
 @bp.route(BASE+'/panels/<pid>',methods=['GET','PATCH'])
 def panel(pid):
     with LOCK:
-        muse=auth('read' if request.method=='GET' else ()); s=state()
+        muse=auth('read' if request.method=='GET' else ()); s=scoped_state()
         p=next((x for x in s['panels'] if x['id']==ident(pid)),None)
         if p is None: fail('Panel not found',404)
         if request.method=='GET': return no_cache(dict(panel=p,revision=s['revision']))
@@ -114,7 +258,7 @@ def panel(pid):
             if not isinstance(d['settings'],dict) or set(d['settings'])-set(forge.DEFAULT): fail('Invalid settings')
             p['settings']=forge.settings({**p['settings'],**d['settings']})
             if len(p['settings']['seeds']) != 1: fail('One seed per panel')
-        s['revision']+=1; write(path(),s)
+        s['revision']+=1; write_scoped(s)
         return no_cache(s)
 
 # Images are stored separately from the JSON state; URLs are versioned by image ID.
@@ -138,7 +282,7 @@ def find_panel(s, pid):
 def panel_image(pid):
     with LOCK:
         muse=auth({'GET':'images','POST':'edit','DELETE':'delete'}[request.method])
-        s = state(); p = find_panel(s, pid)
+        s = scoped_state(); p = find_panel(s, pid)
         old = p.get('image')
         if request.method == 'GET':
             if not old: fail('Image not found',404)
@@ -169,14 +313,14 @@ def panel_image(pid):
                 im.save(f,format='PNG')
                 p['image'] = dict(id=image_id,width=im.width,height=im.height)
                 p['transform'] = dict(scale=1,x=0,y=0)
-                s['revision']+=1; write(path(),s)
+                s['revision']+=1; write_scoped(s)
             except Exception:
                 f.unlink(missing_ok=True); raise
             finally:
                 im.close()
             if old: (image_dir()/(ident(old['id'])+'.png')).unlink(missing_ok=True)
             return no_cache(s)
-        s['revision']+=1; write(path(),s)
+        s['revision']+=1; write_scoped(s)
         if old: (image_dir()/(ident(old['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(s)
 
@@ -184,7 +328,7 @@ def panel_image(pid):
 @bp.patch(BASE+'/panels/<pid>/transform')
 def transform(pid):
     with LOCK:
-        auth('edit'); d=body(); s=state(); check(d,s); p=find_panel(s,pid)
+        auth('edit'); d=body(); s=scoped_state(); check(d,s); p=find_panel(s,pid)
         if not p.get('image'): fail('Image not found',404)
         if set(d)-{'revision','scale','x','y','visible'}: fail('Unknown field')
         t=dict(p.get('transform',dict(scale=1,x=0,y=0)))
@@ -196,14 +340,14 @@ def transform(pid):
         if 'visible' in d:
             if type(d['visible']) is not bool: fail('Invalid visible')
             p['image']['visible']=d['visible']
-        p['transform']=t; s['revision']+=1; write(path(),s)
+        p['transform']=t; s['revision']+=1; write_scoped(s)
         return no_cache(s)
 
 
 @bp.post(BASE+'/page-images')
 def add_page_image():
     with LOCK:
-        auth('edit'); s=state()
+        auth('edit'); s=scoped_state()
         if request.content_length is None or request.content_length > MANGA_IMAGE_REQUEST_LIMIT: fail('Image upload size limit',413)
         try: revision=int(request.form.get('revision',''))
         except ValueError: fail('Invalid revision')
@@ -221,7 +365,7 @@ def add_page_image():
             im.save(f,format='PNG')
             s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
             s['page_order'].append(s['page_images'][-1]['id'])
-            s['revision']+=1; write(path(),s)
+            s['revision']+=1; write_scoped(s)
         except Exception:
             f.unlink(missing_ok=True); raise
         finally: im.close()
@@ -232,7 +376,7 @@ def add_page_image():
 def extract_page_image():
     from .background_routes import process
     with LOCK:
-        auth(['images', 'edit']); d=body(); s=state(); check(d,s)
+        auth(['images', 'edit']); d=body(); s=scoped_state(); check(d,s)
         if set(d)-{'revision','source','id'}: fail('Unknown field')
         if d.get('source')=='panel':
             source=find_panel(s,d.get('id'))
@@ -242,20 +386,20 @@ def extract_page_image():
         if not source or not source.get('image'): fail('Image not found',404)
         f=image_dir()/(ident(source['image']['id'])+'.png')
         if not f.is_file(): fail('Image not found',404)
-        raw=f.read_bytes()
+        raw=f.read_bytes(); target_page_id=s['page_id']
     try:
         result=process(raw, {'blur':0,'shrink':0,'white':'0'})
     except Exception as e:
         fail(str(e))
     with LOCK:
-        s=state(); check(d,s)
+        s=scoped_state(target_page_id); check(d,s)
         iid=uuid.uuid4().hex; f=image_dir()/(iid+'.png')
         try:
             with Image.open(result) as im:
                 im.save(f,format='PNG')
                 s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
             s['page_order'].append(s['page_images'][-1]['id'])
-            s['revision']+=1; write(path(),s)
+            s['revision']+=1; write_scoped(s)
         except Exception:
             f.unlink(missing_ok=True); raise
         finally: result.close()
@@ -281,7 +425,7 @@ def crop_image(source, shape, box):
 @bp.post(BASE+'/crop')
 def crop_page_image():
     with LOCK:
-        auth(['images','edit']); d=body(); s=state(); check(d,s)
+        auth(['images','edit']); d=body(); s=scoped_state(); check(d,s)
         if set(d)-{'revision','source','id','shape','box'}: fail('Unknown field')
         if d.get('source')=='panel':
             source=find_panel(s,d.get('id'))
@@ -298,7 +442,7 @@ def crop_page_image():
             im.save(f,format='PNG')
             s['page_images'].append(dict(id=uuid.uuid4().hex,image=dict(id=iid,width=im.width,height=im.height),x=.5,y=.5,scale=.5,rotation=0))
             s['page_order'].append(s['page_images'][-1]['id'])
-            s['revision']+=1; write(path(),s)
+            s['revision']+=1; write_scoped(s)
         except Exception:
             f.unlink(missing_ok=True); raise
         finally: im.close()
@@ -308,7 +452,7 @@ def crop_page_image():
 @bp.route(BASE+'/page-images/<pid>',methods=['GET','PATCH','DELETE'])
 def page_image(pid):
     with LOCK:
-        auth({'GET':'images','PATCH':'edit','DELETE':'delete'}[request.method]); s=state()
+        auth({'GET':'images','PATCH':'edit','DELETE':'delete'}[request.method]); s=scoped_state()
         items=s['page_images']; p=next((v for v in items if v['id']==ident(pid)),None)
         if p is None: fail('Image not found',404)
         f=image_dir()/(ident(p['image']['id'])+'.png')
@@ -334,7 +478,7 @@ def page_image(pid):
                 items.remove(p); items.insert(i,p)
                 ids=iter(v['id'] for v in items); image_ids={v['id'] for v in items}
                 s['page_order']=[next(ids) if k in image_ids else k for k in s['page_order']]
-        s['revision']+=1; write(path(),s)
+        s['revision']+=1; write_scoped(s)
         if request.method=='DELETE': f.unlink(missing_ok=True)
         return no_cache(s)
 
@@ -357,7 +501,7 @@ def job_path(jid):
     return path().parent / ('job-'+ident(jid)+'.json')
 
 
-def generate_image(app, snapshot):
+def generate_image(app, snapshot, page_id):
     cfg=app.config['APP_CONFIG']; base=cfg['forge_server_url'].rstrip('/')
     with requests.get(base+'/sdapi/v1/progress',params={'skip_current_image':'true'},timeout=5) as r:
         r.raise_for_status(); progress=r.json().get('state',{})
@@ -380,12 +524,12 @@ def generate_image(app, snapshot):
     del raw
     with im:
         with LOCK:
-            latest=state(); p=find_panel(latest,snapshot['id'])
+            latest=state(); target=select_page(latest,page_id); p=find_panel(target,snapshot['id'])
             if p != snapshot: raise RuntimeError('コマが生成中に変更されたため、画像を反映しませんでした。')
             old=p.get('image'); iid=uuid.uuid4().hex; f=image_dir()/(iid+'.png')
             try:
                 im.save(f,format='PNG'); p['image']=dict(id=iid,width=im.width,height=im.height)
-                p['transform']=dict(scale=1,x=0,y=0); latest['revision']+=1; write(path(),latest)
+                p['transform']=dict(scale=1,x=0,y=0); latest['revision']+=1; write_scoped(latest)
             except Exception:
                 f.unlink(missing_ok=True); raise
             if old: (image_dir()/(ident(old['id'])+'.png')).unlink(missing_ok=True)
@@ -396,7 +540,7 @@ def generation_worker(app, job, snapshot, lock):
     global ACTIVE_JOB
     with app.app_context():
         try:
-            iid=generate_image(app,snapshot)
+            iid=generate_image(app,snapshot,job['page_id'])
             job.update(status='completed',image_id=iid)
         except Exception as e:
             job.update(status='failed',error=str(e)[:500])
@@ -410,13 +554,13 @@ def generation_worker(app, job, snapshot, lock):
 def generate_panel(pid):
     global ACTIVE_JOB
     with LOCK:
-        muse=auth('generate'); d=body(); rid=ident(d.get('request_id')); s=state()
+        muse=auth('generate'); d=body(); rid=ident(d.get('request_id')); s=scoped_state()
         ledger=forge.root()/'requests.json'; day=datetime.date.today().isoformat()
         history=read(ledger,{'day':day,'ids':{},'count':0})
         if history['day']!=day: history={'day':day,'ids':{},'count':0}
         if rid in history['ids']:
             old=read(job_path(history['ids'][rid]))
-            if old and old.get('panel_id')==pid: return no_cache(old)
+            if old and old.get('panel_id')==pid and old.get('page_id',s['page_id'])==s['page_id']: return no_cache(old)
             fail('Request ID already used',409)
         check(d,s); p=find_panel(s,pid)
         if not p['positive'].strip(): fail('ポジティブプロンプトが空です。')
@@ -428,7 +572,7 @@ def generate_panel(pid):
             except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
-        job=dict(job_id=uuid.uuid4().hex,panel_id=pid,status='running')
+        job=dict(page_id=s['page_id'],job_id=uuid.uuid4().hex,panel_id=pid,status='running')
         try:
             write(job_path(job['job_id']),job); history['ids'][rid]=job['job_id']; history['count']+=int(muse); write(ledger,history)
             ACTIVE_JOB=job['job_id']; threading.Thread(target=generation_worker,args=(current_app._get_current_object(),job,copy.deepcopy(p),lock),daemon=True).start()
@@ -463,12 +607,12 @@ def merge_plan(old, patch, fields):
 @bp.route(BASE+'/plan',methods=['GET','PATCH'])
 def manga_plan():
     with LOCK:
-        auth('read' if request.method=='GET' else 'edit'); s=state()
+        auth('read' if request.method=='GET' else 'edit'); s=scoped_state()
         if request.method=='GET': return no_cache(dict(plan=s['plan'],revision=s['revision']))
         d=body(); check(d,s)
         if set(d)!={'revision','plan'}: fail('Invalid plan request')
         s['plan']=merge_plan(s['plan'],d['plan'],PAGE_PLAN)
-        s['revision']+=1; write(path(),s); return no_cache(s)
+        s['revision']+=1; write_scoped(s); return no_cache(s)
 
 
 def batch_worker(app, job, snapshots, lock):
@@ -477,9 +621,9 @@ def batch_worker(app, job, snapshots, lock):
         try:
             for snapshot in snapshots:
                 with LOCK:
-                    if find_panel(state(),snapshot['id'])!=snapshot: raise RuntimeError('コマが変更されたため連続生成を停止しました。')
+                    if find_panel(select_page(state(),job['page_id']),snapshot['id'])!=snapshot: raise RuntimeError('コマが変更されたため連続生成を停止しました。')
                     job['current_panel_id']=snapshot['id']; write(job_path(job['job_id']),job)
-                iid=generate_image(app,snapshot)
+                iid=generate_image(app,snapshot,job['page_id'])
                 with LOCK:
                     job['results'].append(dict(panel_id=snapshot['id'],image_id=iid))
                     job['completed']=len(job['results']); write(job_path(job['job_id']),job)
@@ -496,7 +640,7 @@ def batch_worker(app, job, snapshots, lock):
 def generate_batch():
     global ACTIVE_JOB
     with LOCK:
-        muse=auth('generate'); d=body(); rid=ident(d.get('request_id')); s=state()
+        muse=auth('generate'); d=body(); rid=ident(d.get('request_id')); s=scoped_state()
         if set(d)-{'revision','request_id','panel_ids'}: fail('Unknown field')
         ids=d.get('panel_ids',[p['id'] for p in s['panels']])
         if not isinstance(ids,list) or not ids: fail('Panel IDs required')
@@ -507,7 +651,7 @@ def generate_batch():
         if history['day']!=day: history={'day':day,'ids':{},'count':0}
         if rid in history['ids']:
             old=read(job_path(history['ids'][rid]))
-            if old and old.get('panel_ids')==ids: return no_cache(old)
+            if old and old.get('panel_ids')==ids and old.get('page_id',s['page_id'])==s['page_id']: return no_cache(old)
             fail('Request ID already used',409)
         check(d,s); snapshots=[]
         for pid in ids:
@@ -521,7 +665,7 @@ def generate_batch():
             except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
-        job=dict(job_id=uuid.uuid4().hex,panel_ids=ids,status='running',total=len(ids),completed=0,results=[])
+        job=dict(page_id=s['page_id'],job_id=uuid.uuid4().hex,panel_ids=ids,status='running',total=len(ids),completed=0,results=[])
         try:
             write(job_path(job['job_id']),job); history['ids'][rid]=job['job_id']; history['count']+=len(ids) if muse else 0; write(ledger,history)
             ACTIVE_JOB=job['job_id']; threading.Thread(target=batch_worker,args=(current_app._get_current_object(),job,snapshots,lock),daemon=True).start()
@@ -572,7 +716,7 @@ def validate_layer(d):
 @bp.route(BASE+'/panels/<pid>/layers',methods=['GET','POST','PUT'])
 def layers(pid):
     with LOCK:
-        muse=auth('read' if request.method=='GET' else 'edit'); s=state(); p=find_panel(s,pid)
+        muse=auth('read' if request.method=='GET' else 'edit'); s=scoped_state(); p=find_panel(s,pid)
         if request.method=='GET': return no_cache(dict(layers=p['layers'],revision=s['revision']))
         d=body(); check(d,s)
         if request.method=='POST':
@@ -583,13 +727,13 @@ def layers(pid):
             result=[validate_layer(x) for x in d['layers']]
         if {x['id'] for x in p['layers']} - {x['id'] for x in result}: require_permissions(muse, 'delete')
         if len(result)>32 or len({x['id'] for x in result})!=len(result): fail('Layer limit or duplicate ID')
-        p['layers']=result; s['revision']+=1; write(path(),s); return no_cache(s)
+        p['layers']=result; s['revision']+=1; write_scoped(s); return no_cache(s)
 
 
 @bp.route(BASE+'/panels/<pid>/layers/<lid>',methods=['PATCH','DELETE'])
 def layer(pid,lid):
     with LOCK:
-        auth('delete' if request.method=='DELETE' else 'edit'); d=body(); s=state(); check(d,s); p=find_panel(s,pid)
+        auth('delete' if request.method=='DELETE' else 'edit'); d=body(); s=scoped_state(); check(d,s); p=find_panel(s,pid)
         old=next((x for x in p['layers'] if x['id']==ident(lid)),None)
         if old is None: fail('Layer not found',404)
         if request.method=='DELETE':
@@ -598,7 +742,7 @@ def layer(pid,lid):
         else:
             if set(d)!={'revision','layer'} or not isinstance(d['layer'],dict) or set(d['layer']) & {'id','type'}: fail('Invalid patch')
             p['layers'][p['layers'].index(old)]=validate_layer({**old,**d['layer']})
-        s['revision']+=1; write(path(),s); return no_cache(s)
+        s['revision']+=1; write_scoped(s); return no_cache(s)
 
 def normalize_page(s):
     s.setdefault('page_layers', [])
@@ -610,20 +754,20 @@ def normalize_page(s):
 @bp.route(BASE+'/page-layers', methods=['GET','POST'])
 def page_layers():
     with LOCK:
-        auth('read' if request.method == 'GET' else 'edit'); s=state()
+        auth('read' if request.method == 'GET' else 'edit'); s=scoped_state()
         if request.method == 'GET': return no_cache(dict(layers=s['page_layers'], revision=s['revision']))
         d=body(); check(d,s)
         if set(d) != {'revision','layer'} or len(s['page_layers']) >= 32: fail('Invalid layer request or layer limit')
         l=validate_layer(d['layer'])
         if l['id'] in s['page_order']: fail('Duplicate ID')
         s['page_layers'].append(l); s['page_order'].append(l['id'])
-        s['revision']+=1; write(path(),s); return no_cache(s)
+        s['revision']+=1; write_scoped(s); return no_cache(s)
 
 
 @bp.route(BASE+'/page-layers/<lid>', methods=['PATCH','DELETE'])
 def page_layer(lid):
     with LOCK:
-        auth('delete' if request.method == 'DELETE' else 'edit'); s=state(); d=body(); check(d,s)
+        auth('delete' if request.method == 'DELETE' else 'edit'); s=scoped_state(); d=body(); check(d,s)
         old=next((l for l in s['page_layers'] if l['id']==ident(lid)),None)
         if old is None: fail('Layer not found',404)
         if request.method == 'DELETE':
@@ -632,19 +776,19 @@ def page_layer(lid):
         else:
             if set(d) != {'revision','layer'} or not isinstance(d['layer'],dict) or set(d['layer']) & {'id','type'}: fail('Invalid patch')
             s['page_layers'][s['page_layers'].index(old)]=validate_layer({**old,**d['layer']})
-        s['revision']+=1; write(path(),s); return no_cache(s)
+        s['revision']+=1; write_scoped(s); return no_cache(s)
 
 
 @bp.put(BASE+'/page-order')
 def page_order():
     with LOCK:
-        auth('edit'); s=state(); d=body(); check(d,s)
+        auth('edit'); s=scoped_state(); d=body(); check(d,s)
         order=d.get('order')
         if set(d) != {'revision','order'} or not isinstance(order,list) or any(not isinstance(k,str) for k in order) or len(order)!=len(s['page_order']) or set(order)!=set(s['page_order']): fail('Invalid order')
         s['page_order']=order
         rank={k:i for i,k in enumerate(order)}
         s['page_images'].sort(key=lambda v:rank[v['id']]); s['page_layers'].sort(key=lambda v:rank[v['id']])
-        s['revision']+=1; write(path(),s); return no_cache(s)
+        s['revision']+=1; write_scoped(s); return no_cache(s)
 
 
 # Projects contain independent copies of the images, not references to the working state.
@@ -695,7 +839,7 @@ def save_manga_project():
         try:
             with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_STORED) as z:
                 z.writestr('project.json',json.dumps(dict(title=title,state=s),ensure_ascii=False))
-                for p in s['panels'] + s.get('page_images', []):
+                for p in document_items(s):
                     if p.get('image'):
                         name=ident(p['image']['id'])+'.png'; z.write(image_dir()/name,'images/'+name)
             temp.replace(f); write(path(),s)
@@ -711,12 +855,12 @@ def open_manga_project(pid):
         if d.get('replace') is not True: fail('Replace confirmation required')
         f=project_file(pid)
         if not f.is_file(): fail('Project not found',404)
-        if old.get('page_layers') or old.get('page_images') or old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
+        if document_has_content(old): require_permissions(muse, 'delete')
         created=[]
         try:
             with zipfile.ZipFile(f) as z:
-                record=json.loads(z.read('project.json')); s=record['state']; s.setdefault('page_images', []); normalize_page(s)
-                for p in s['panels'] + s.get('page_images', []):
+                record=json.loads(z.read('project.json')); s=normalize_document(record['state'])
+                for p in document_items(s):
                     if p.get('image'):
                         name=ident(p['image']['id'])+'.png'; iid=uuid.uuid4().hex; dest=image_dir()/(iid+'.png'); created.append(dest)
                         with z.open('images/'+name) as src, dest.open('wb') as dst: shutil.copyfileobj(src,dst)
@@ -725,7 +869,7 @@ def open_manga_project(pid):
         except Exception:
             for dest in created: dest.unlink(missing_ok=True)
             raise
-        for p in old['panels'] + old.get('page_images', []):
+        for p in document_items(old):
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(s)
 
@@ -750,9 +894,9 @@ def new_manga_project():
         muse=auth('create'); d=body(); old=state(); check(d,old)
         if ACTIVE_JOB: fail('画像生成中です',409)
         if d.get('replace') is not True: fail('Replace confirmation required')
-        if old.get('page_layers') or old.get('page_images') or old.get('project_id') or any(p.get('image') or p.get('layers') or p.get('positive') or p.get('negative') or p.get('plan') for p in old['panels']) or old.get('plan'): require_permissions(muse, 'delete')
+        if document_has_content(old): require_permissions(muse, 'delete')
         s=make_state(layouts()[0],old['revision']+1); write(path(),s)
-        for p in old['panels'] + old.get('page_images', []):
+        for p in document_items(old):
             if p.get('image'): (image_dir()/(ident(p['image']['id'])+'.png')).unlink(missing_ok=True)
         return no_cache(state())
 
@@ -764,7 +908,15 @@ def request_export():
         if ACTIVE_JOB: fail('画像生成中です',409)
         width=d.get('width'); height=d.get('height')
         if type(width) is not int or type(height) is not int or min(width,height)<100 or width*height>32000000 or abs(width/height-210/297)>.005: fail('Invalid export size')
-        eid=uuid.uuid4().hex; record=dict(id=eid,revision=s['revision'],width=width,height=height,status='pending')
+        fmt=d.get('format','png')
+        if fmt not in ('png','zip','pdf'): fail('Invalid export format')
+        pid=request.args.get('page_id',d.get('page_id'))
+        if fmt=='png':
+            ids=[select_page(s,pid)['page_id']]
+        else:
+            if pid is not None: fail('Document export does not accept page_id')
+            ids=list(s['page_sequence'])
+        eid=uuid.uuid4().hex; record=dict(id=eid,revision=s['revision'],width=width,height=height,status='pending',format=fmt,page_ids=ids)
         write(path().parent/('export-'+eid+'.json'),record); return no_cache(record)
 
 @bp.get(BASE+'/exports/pending')
@@ -786,16 +938,40 @@ def export_result(eid):
         if request.method=='GET': return no_cache(d)
         if d['status']!='pending' or d['revision']!=state()['revision']: fail('Export no longer pending',409)
         if not request.content_length or request.content_length>MANGA_EXPORT_REQUEST_LIMIT: fail('Export size limit',413)
+        if request.form.get('error'):
+            if auth('images'): fail('Browser only',403)
+            d.update(status='failed',error=request.form['error'][:500]); write(f,d); return no_cache(d)
         upload=request.files.get('image')
         if not upload: fail('Image required')
-        with Image.open(upload.stream) as im:
-            if im.format!='PNG' or im.size!=(d['width'],d['height']): fail('Invalid PNG')
-            im.verify()
-        upload.stream.seek(0); upload.save(path().parent/('export-'+eid+'.png')); d['status']='completed'; write(f,d); return no_cache(d)
+        fmt=d.get('format','png')
+        def validate_png(stream):
+            with Image.open(stream) as im:
+                if im.format!='PNG' or im.size!=(d['width'],d['height']): fail('Invalid PNG')
+                im.verify()
+        try:
+            if fmt=='png': validate_png(upload.stream)
+            elif fmt=='zip':
+                with zipfile.ZipFile(upload.stream) as z:
+                    count=len(d['page_ids']); digits=max(3,len(str(count)))
+                    names=[f'page_{i:0{digits}d}.png' for i in range(1,count+1)]
+                    if z.namelist()!=names: fail('Invalid ZIP page list')
+                    for info in z.infolist():
+                        if info.file_size>MANGA_EXPORT_REQUEST_LIMIT: fail('Export size limit',413)
+                        with z.open(info) as stream: validate_png(stream)
+            elif fmt=='pdf':
+                if upload.stream.read(9)!=b'%PDF-1.4\n': fail('Invalid PDF')
+                upload.stream.seek(-6,2)
+                if upload.stream.read()!=b'%%EOF\n': fail('Invalid PDF')
+            else: fail('Invalid export format')
+        except (OSError,ValueError,zipfile.BadZipFile): fail('Invalid export file')
+        upload.stream.seek(0); upload.save(path().parent/('export-'+eid+'.'+fmt)); d['status']='completed'; write(f,d); return no_cache(d)
 
 @bp.get(BASE+'/exports/<eid>/image')
+@bp.get(BASE+'/exports/<eid>/file')
 def download_export(eid):
     with LOCK:
-        auth('images'); f=path().parent/('export-'+ident(eid)+'.png')
+        auth('images'); eid=ident(eid); d=read(path().parent/('export-'+eid+'.json'))
+        if not d or d['status']!='completed': fail('Export not found',404)
+        fmt=d.get('format','png'); f=path().parent/('export-'+eid+'.'+fmt)
         if not f.is_file(): fail('Export not found',404)
-        return send_file(f,mimetype='image/png',as_attachment=True,download_name='manga.png')
+        return send_file(f,mimetype={'png':'image/png','zip':'application/zip','pdf':'application/pdf'}[fmt],as_attachment=True,download_name='manga.'+fmt)
