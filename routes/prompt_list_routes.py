@@ -17,7 +17,7 @@ import uuid
 from collections import deque
 
 from send2trash import send2trash
-from routes.muse_limits import RATE_MAX_REQUESTS, RATE_WINDOW_SECONDS, DAILY_MUSE_IMAGES, MIN_FREE_BYTES, OUTPUT_MAX_BYTES, OUTPUT_RESERVE_BYTES, CONTROL_TEST_TIMEOUT, PROMPT_LIST_REQUEST_LIMIT
+from routes.muse_limits import RATE_MAX_REQUESTS, RATE_WINDOW_SECONDS, DAILY_MUSE_IMAGES, MIN_FREE_BYTES, OUTPUT_MAX_BYTES, OUTPUT_RESERVE_BYTES, CONTROL_TEST_TIMEOUT, PROMPT_LIST_REQUEST_LIMIT, FORGE_OUTPUT_FOLDER
 
 import requests
 from flask import Blueprint, current_app, jsonify, render_template, request, send_from_directory, send_file, abort
@@ -389,9 +389,9 @@ def muse_output_folder():
     bat = current_app.config['APP_CONFIG'].get('forge_start_bat')
     if not bat or not Path(bat).is_file() or Path(bat).suffix.lower() != '.bat':
         raise RuntimeError('Register the Forge Neo startup BAT in settings first')
-    folder = (Path(bat).resolve().parent / 'outputs').resolve()
+    folder = (Path(bat).resolve().parent / FORGE_OUTPUT_FOLDER).resolve()
     if not folder.is_dir():
-        raise RuntimeError('Forge Neo outputs folder not found next to the registered startup BAT')
+        raise RuntimeError(f'Forge Neo {FORGE_OUTPUT_FOLDER} folder not found next to the registered startup BAT')
     return folder
 
 
