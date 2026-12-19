@@ -12,7 +12,7 @@ from werkzeug.exceptions import HTTPException
 from routes.prompt_list_routes import LOCK, auth, require_permissions, body, fail, no_cache, write, read, ident
 
 from routes import prompt_list_routes as forge
-from routes.muse_limits import MANGA_IMAGE_REQUEST_LIMIT, MANGA_EXPORT_REQUEST_LIMIT
+from routes.muse_limits import DAILY_MUSE_IMAGES, EXPORT_MIN_SIDE, EXPORT_MAX_PIXELS, EXPORT_RATIO_TOLERANCE, MANGA_IMAGE_REQUEST_LIMIT, MANGA_EXPORT_REQUEST_LIMIT
 
 bp = Blueprint('manga', __name__)
 BASE = '/api/muse/manga'
@@ -566,9 +566,9 @@ def generate_panel(pid):
         if not p['positive'].strip(): fail('ポジティブプロンプトが空です。')
         validated=forge.settings(p['settings'])
         if len(validated['seeds'])!=1: fail('One seed per panel')
-        if len(history['ids'])>=1000 or (muse and history['count']>=500): fail('Daily limit',429)
+        if len(history['ids'])>=1000 or (muse and history['count']>=DAILY_MUSE_IMAGES): fail('Daily limit',429)
         if muse:
-            try: forge.disk()
+            try: forge.disk(muse=True)
             except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
@@ -659,9 +659,9 @@ def generate_batch():
             if not p['positive'].strip(): fail('ポジティブプロンプトが空です。')
             if len(forge.settings(p['settings'])['seeds'])!=1: fail('One seed per panel')
             snapshots.append(copy.deepcopy(p))
-        if len(history['ids'])>=1000 or (muse and history['count']+len(ids)>500): fail('Daily limit',429)
+        if len(history['ids'])>=1000 or (muse and history['count']+len(ids)>DAILY_MUSE_IMAGES): fail('Daily limit',429)
         if muse:
-            try: forge.disk()
+            try: forge.disk(muse=True)
             except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
@@ -907,7 +907,7 @@ def request_export():
         auth('images'); d=body(); s=state(); check(d,s)
         if ACTIVE_JOB: fail('画像生成中です',409)
         width=d.get('width'); height=d.get('height')
-        if type(width) is not int or type(height) is not int or min(width,height)<100 or width*height>32000000 or abs(width/height-210/297)>.005: fail('Invalid export size')
+        if type(width) is not int or type(height) is not int or min(width,height)<EXPORT_MIN_SIDE or width*height>EXPORT_MAX_PIXELS or abs(width/height-210/297)>EXPORT_RATIO_TOLERANCE: fail('Invalid export size')
         fmt=d.get('format','png')
         if fmt not in ('png','zip','pdf'): fail('Invalid export format')
         pid=request.args.get('page_id',d.get('page_id'))

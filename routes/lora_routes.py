@@ -12,7 +12,7 @@ from send2trash import send2trash
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 from PIL import Image, ImageOps
 from werkzeug.exceptions import HTTPException
-from routes.muse_limits import LORA_CROP_REQUEST_LIMIT, LORA_SAVE_REQUEST_LIMIT
+from routes.muse_limits import LORA_FIELD_MAX, LORA_REFERENCE_MAX, LORA_SOURCE_MAX, LORA_ITEM_MAX, LORA_ID_MAX, LORA_CAPTION_MAX, LORA_IMAGE_NAME_MAX, LORA_SOURCE_PIXELS_MAX, LORA_CROP_REQUEST_LIMIT, LORA_SAVE_REQUEST_LIMIT
 from routes.prompt_list_routes import auth, require_permissions, fail, no_cache, LOCK as MUSE_LOCK
 
 lora_bp = Blueprint('lora', __name__, url_prefix='/lora')
@@ -327,28 +327,28 @@ def validate_muse_save(data, name, base):
     if not isinstance(data, dict):
         fail('Invalid project')
     for key in ('trigger', *(f'prompt{kind}{letter}' for letter in 'ABCD' for kind in ('Image', 'Caption'))):
-        if not isinstance(data.get(key), str) or len(data[key]) > 30000:
+        if not isinstance(data.get(key), str) or len(data[key]) > LORA_FIELD_MAX:
             fail('Invalid field: ' + key)
-    for group, limit in (('references', 5), ('sources', 32), ('items', 200)):
+    for group, limit in (('references', LORA_REFERENCE_MAX), ('sources', LORA_SOURCE_MAX), ('items', LORA_ITEM_MAX)):
         entries = data.get(group)
         if not isinstance(entries, list) or len(entries) > limit:
             fail('Invalid group: ' + group)
         ids = [x.get('id') for x in entries if isinstance(x, dict)]
-        if len(ids) != len(entries) or any(not isinstance(i, str) or not i or len(i)>128 for i in ids) or len(set(ids)) != len(ids):
+        if len(ids) != len(entries) or any(not isinstance(i, str) or not i or len(i)>LORA_ID_MAX for i in ids) or len(set(ids)) != len(ids):
             fail('Invalid or duplicate IDs: ' + group)
     sources = {x['id'] for x in data['sources']}
     for item in data['items']:
-        if item.get('sourceId') not in sources or not isinstance(item.get('caption'), str) or len(item['caption']) > 10000:
+        if item.get('sourceId') not in sources or not isinstance(item.get('caption'), str) or len(item['caption']) > LORA_CAPTION_MAX:
             fail('Invalid training item')
     for group in ('references', 'sources'):
         for i, item in enumerate(data[group]):
-            if not isinstance(item.get('name'), str) or len(item['name']) > 255:
+            if not isinstance(item.get('name'), str) or len(item['name']) > LORA_IMAGE_NAME_MAX:
                 fail('Invalid image name')
             upload = request.files.get(f'{group}_{i}')
             if upload is None:
                 fail('Missing image')
             with Image.open(upload) as im:
-                if group == 'sources' and im.width * im.height > 32_000_000:
+                if group == 'sources' and im.width * im.height > LORA_SOURCE_PIXELS_MAX:
                     fail('Image pixel limit', 413)
             upload.seek(0)
     if data.get('selectedSource') not in sources | {None}:
@@ -414,7 +414,7 @@ def muse_crop():
     try:
         upload = request.files['image']
         with Image.open(upload) as im:
-            if im.width * im.height > 32_000_000:
+            if im.width * im.height > LORA_SOURCE_PIXELS_MAX:
                 fail('Image pixel limit', 413)
         upload.seek(0)
     except (ValueError, OSError, KeyError) as e:

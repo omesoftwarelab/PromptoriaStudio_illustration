@@ -56,3 +56,7 @@ ffprobe.exe
 
 # Dedicated Python runtime
 /runtime/
+
+# Local release test output and legacy Muse settings
+/dist-test/
+/muse.json

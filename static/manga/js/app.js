@@ -748,12 +748,38 @@ $('exportAllPng').onclick=()=>action(()=>exportDocument('zip'));
 $('exportPdf').onclick=()=>action(()=>exportDocument('pdf'));
 async function processExports() {
     const d = await api('/exports/pending');
+    const snapshot = structuredClone(state);
+    const pages = new Map([snapshot, ...snapshot.inactive_pages].map(p => [p.page_id, p]));
     for (const job of d.exports) {
-        if (job.revision !== state.revision) continue;
-        const blob = await exportBlob(job.width, job.height), form = new FormData();
-        form.append('image', blob, 'manga.png');
-        const r = await fetch('/api/muse/manga/exports/' + job.id, { method: 'POST', body: form });
-        if (!r.ok) throw Error('PNG出力の保存に失敗しました');
+        if (job.revision !== snapshot.revision) continue;
+        const endpoint = '/api/muse/manga/exports/' + job.id;
+        try {
+            const format = job.format || 'png';
+            const images = [];
+            for (const id of job.page_ids) {
+                const p = pages.get(id);
+                if (!p) throw Error('ページが見つかりません');
+                images.push(await exportBlob(job.width, job.height, p, true, format === 'pdf' ? 'image/jpeg' : 'image/png'));
+            }
+            const blob = format === 'pdf' ? rasterPdf(images, job.width, job.height) : format === 'zip' ? await pngArchive(images) : images[0];
+            const form = new FormData();
+            form.append('image', blob, 'manga.' + format);
+            const r = await fetch(endpoint, { method: 'POST', body: form });
+            if (!r.ok) {
+                const data = await r.json().catch(() => ({}));
+                throw Error(format.toUpperCase() + '出力の保存に失敗しました: ' + (data.error || r.status));
+            }
+        } catch (e) {
+            const form = new FormData();
+            form.append('error', String(e.message || e).slice(0, 500));
+            try {
+                const r = await fetch(endpoint, { method: 'POST', body: form });
+                if (!r.ok) throw Error(String(r.status));
+                status(e.message);
+            } catch (reportError) {
+                status(e.message + ' / ' + reportError.message);
+            }
+        }
     }
 }
 

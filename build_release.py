@@ -7,10 +7,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ROOT_FILES = {'.gitignore', 'app.py', 'start.bat', 'start-rikai.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
+ROOT_FILES = {'muse.default.json', '.gitignore', 'app.py', 'start.bat', 'start-rikai.bat', 'start_guard.ps1', 'requirements.txt', 'setup_ffmpeg.py', 'setup_dependencies.py', 'README.md', 'LICENSE', 'ANIMATION_LICENSE_NOTES.md', 'update.bat', 'updater.ps1'}
 REQUIRED_DOCS = {'docs/MUSE_API.md', 'docs/MUSE_MANGA_PROMPT.md', 'docs/MUSE_MAGAZINE_PROMPT.md', 'docs/MOBILE_VIEWER.md'}
 EXCLUDED_DIRS = {'.github', 'installer'}
-EXCLUDED_FILES = {'.gitignore', 'build_release.py', 'version.json', 'update_manifest.json'}
+EXCLUDED_FILES = {'muse.json', '.gitignore', 'build_release.py', 'version.json', 'update_manifest.json'}
 
 def build(tag, output, paths):
     if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):

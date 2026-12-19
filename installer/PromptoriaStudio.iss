@@ -28,7 +28,7 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 [Tasks]
 Name: "desktopicon"; Description: "デスクトップにショートカットを作成する"; Flags: unchecked
 [Files]
-#include "payload.iss"
+Source: "install_release.ps1"; Flags: dontcopy
 Source: "uninstall_cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Promptoria Studio illustration"; Filename: "{app}\start.bat"; WorkingDir: "{app}"; IconFilename: "{app}\static\icons\icon.ico"
@@ -83,13 +83,23 @@ begin
   Result := True;
 end;
 function PrepareToInstall(var NeedsRestart: Boolean): string;
+var ExitCode: Integer;
 begin
   Result := '';
   { Do not overwrite an existing installation or a ZIP checkout. }
   if FileExists(ExpandConstant('{app}\app.py')) or FileExists(ExpandConstant('{app}\version.json')) then
     Result := '既存のアプリがあります。更新には既存の更新機能を使用してください。'
   else if not AcquireLock(ExpandConstant('{app}')) then
-    Result := 'アプリを終了してからインストールしてください。';
+    Result := 'アプリを終了してからインストールしてください。'
+  else begin
+    ExtractTemporaryFile('install_release.ps1');
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + AddQuotes(ExpandConstant('{tmp}\install_release.ps1')) + ' -Root ' + AddQuotes(ExpandConstant('{app}')),
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+      Result := 'インストール用ファイルを取得できませんでした。'
+    else if ExitCode <> 0 then
+      Result := 'ダウンロードまたは検証に失敗しました。';
+  end;
 end;
 procedure DeinitializeSetup();
 begin

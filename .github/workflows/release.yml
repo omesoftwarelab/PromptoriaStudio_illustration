@@ -1,4 +1,4 @@
-name: Stable ZIP release
+name: Stable release
 on:
   push:
     tags: ['v*']
@@ -6,21 +6,42 @@ permissions:
   contents: write
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Build release
+        shell: bash
         run: |
           git merge-base --is-ancestor HEAD origin/main
           python build_release.py "$GITHUB_REF_NAME" dist
+      - name: Build online installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'ISCC.exe not found' }
+          python installer/build_installer.py $env:GITHUB_REF_NAME --iscc $iscc
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $exe = "dist/PromptoriaStudio_illustration_Setup_$version.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Installer missing' }
+          if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw 'Installer empty' }
       - name: Publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
+          exe="dist/PromptoriaStudio_illustration_Setup_${GITHUB_REF_NAME#v}.exe"
+          test -s "$exe"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/PromptoriaStudio_illustration.zip dist/PromptoriaStudio_illustration.zip.sha256 --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/PromptoriaStudio_illustration.zip dist/PromptoriaStudio_illustration.zip.sha256 "$exe" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/PromptoriaStudio_illustration.zip dist/PromptoriaStudio_illustration.zip.sha256 --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/PromptoriaStudio_illustration.zip dist/PromptoriaStudio_illustration.zip.sha256 "$exe" --verify-tag --generate-notes
           fi

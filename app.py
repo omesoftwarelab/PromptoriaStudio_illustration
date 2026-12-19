@@ -24,7 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any
 from waitress import create_server
-from routes.muse_limits import MUSE_REQUEST_LIMIT
+from routes.muse_limits import MUSE_SERVER_THREADS, MUSE_CONNECTION_LIMIT, MUSE_CHANNEL_TIMEOUT, MUSE_REQUEST_LIMIT
 from contextlib import closing
 from flask import Flask, jsonify, render_template, request, Response
 from functools import lru_cache
@@ -251,8 +251,8 @@ def start_listener(name, target, config):
     def factory(application, **kwargs):
         return create_server(application, map=sockets, **kwargs)
     if name == "muse":
-        server = factory(muse_only, host=host, port=port, threads=2,
-                         max_request_body_size=MUSE_REQUEST_LIMIT, connection_limit=32, channel_timeout=30)
+        server = factory(muse_only, host=host, port=port, threads=MUSE_SERVER_THREADS,
+                         max_request_body_size=MUSE_REQUEST_LIMIT, connection_limit=MUSE_CONNECTION_LIMIT, channel_timeout=MUSE_CHANNEL_TIMEOUT)
     else:
         server = create_mobile(app, host, factory, config, port=port)
     stopping = threading.Event()

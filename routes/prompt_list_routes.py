@@ -17,7 +17,7 @@ import uuid
 from collections import deque
 
 from send2trash import send2trash
-from routes.muse_limits import PROMPT_LIST_REQUEST_LIMIT
+from routes.muse_limits import RATE_MAX_REQUESTS, RATE_WINDOW_SECONDS, DAILY_MUSE_IMAGES, MIN_FREE_BYTES, OUTPUT_MAX_BYTES, OUTPUT_RESERVE_BYTES, CONTROL_TEST_TIMEOUT, PROMPT_LIST_REQUEST_LIMIT
 
 import requests
 from flask import Blueprint, current_app, jsonify, render_template, request, send_from_directory, send_file, abort
@@ -32,7 +32,7 @@ class InsufficientStorage(HTTPException):
 bp = Blueprint('prompt_list', __name__)
 LOCK = threading.RLock()
 ACTIVE = None
-RATE = deque(maxlen=30)
+RATE = deque(maxlen=RATE_MAX_REQUESTS)
 PERMISSIONS = ['read','edit','delete','settings','generate','create','overwrite','images','project_delete']
 SIZE_PRESETS = [("1:1",1024,1024),("4:3",1152,896),("16:9",1024,576),("11:6",1408,768),("3:4",896,1152),("9:16",576,1024),("6:11",768,1408)]
 SIZE_PAIRS = {(w,h) for _,w,h in SIZE_PRESETS}
@@ -108,8 +108,8 @@ def auth(permission):
     if not c['enabled'] or not hmac.compare_digest(request.headers.get('Authorization','').encode(),('Bearer '+c['token']).encode()):
         fail('Muse API disabled or invalid token',401)
     now=time.monotonic()
-    while RATE and now-RATE[0]>=60: RATE.popleft()
-    if len(RATE)>=30: fail('Rate limit',429)
+    while RATE and now-RATE[0]>=RATE_WINDOW_SECONDS: RATE.popleft()
+    if len(RATE)>=RATE_MAX_REQUESTS: fail('Rate limit',429)
     RATE.append(now)
     require_permissions(True, *([permission] if isinstance(permission, str) else permission))
     audit(request.method+' '+request.path[:160])
@@ -232,7 +232,7 @@ def control_test():
     try:
         with requests.Session() as session:
             session.trust_env=False
-            response=session.get(url+'/api/muse/projects',headers={'Authorization':'Bearer '+c['token']},timeout=5,allow_redirects=False)
+            response=session.get(url+'/api/muse/projects',headers={'Authorization':'Bearer '+c['token']},timeout=CONTROL_TEST_TIMEOUT,allow_redirects=False)
     except requests.RequestException:
         fail('APIサーバーに接続できません。')
     if response.status_code != 200: fail(f'接続テスト失敗: HTTP {response.status_code}')
@@ -314,7 +314,7 @@ def capabilities():
     for key, field in fields.items():
         field['default'] = DEFAULT[key]
     return no_cache(dict(settings=fields, size_presets=[dict(ratio=r,width=w,height=h) for r,w,h in SIZE_PRESETS], catalog_errors=errors, catalogs_complete=not errors,
-        limits=dict(max_pixels=PIXELS_MAX, max_prompts=100, max_images_per_job=200, max_daily_muse_images=500, max_concurrent_jobs=1, max_prompt_length=10000)))
+        limits=dict(max_pixels=PIXELS_MAX, max_prompts=100, max_images_per_job=200, max_daily_muse_images=DAILY_MUSE_IMAGES, max_concurrent_jobs=1, max_prompt_length=10000)))
 
 
 @bp.get('/api/muse/guide')
@@ -385,14 +385,27 @@ def trash_project(pid):
         return jsonify(ok=True)
 
 
-def disk():
-    configured = current_app.config['APP_CONFIG'].get('viewer_output_dir')
-    if not configured or not Path(configured).is_dir():
-        raise RuntimeError('Configure the Forge Neo output folder in the image viewer first')
-    folder = Path(configured).resolve()
-    if min(shutil.disk_usage(folder).free, shutil.disk_usage(root()).free) < 10*GIB:
+def muse_output_folder():
+    bat = current_app.config['APP_CONFIG'].get('forge_start_bat')
+    if not bat or not Path(bat).is_file() or Path(bat).suffix.lower() != '.bat':
+        raise RuntimeError('Register the Forge Neo startup BAT in settings first')
+    folder = (Path(bat).resolve().parent / 'outputs').resolve()
+    if not folder.is_dir():
+        raise RuntimeError('Forge Neo outputs folder not found next to the registered startup BAT')
+    return folder
+
+
+def disk(muse=False):
+    if muse:
+        folder = muse_output_folder()
+    else:
+        configured = current_app.config['APP_CONFIG'].get('viewer_output_dir')
+        if not configured or not Path(configured).is_dir():
+            raise RuntimeError('Configure the Forge Neo output folder in the image viewer first')
+        folder = Path(configured).resolve()
+    if min(shutil.disk_usage(folder).free, shutil.disk_usage(root()).free) < (MIN_FREE_BYTES if muse else 10*GIB):
         raise RuntimeError('Storage limit')
-    if sum(size for _, size in output_snapshot(folder).values()) > 20*GIB-32*1024**2:
+    if sum(size for _, size in output_snapshot(folder).values()) > (OUTPUT_MAX_BYTES-OUTPUT_RESERVE_BYTES if muse else 20*GIB-32*1024**2):
         raise RuntimeError('Forge output storage limit')
     return folder
 
@@ -445,7 +458,7 @@ def worker(app, job, p, tasks, forge_lock):
                 with LOCK:
                     if job['cancel']: break
                     job['current']=dict(prompt_index=index,seed=seed); write(jp,job)
-                folder=disk(); s=p['settings']; payload={k:s[k] for k in ('width','height','steps','cfg_scale','sampler_name','scheduler')}
+                folder=disk(job['muse']); s=p['settings']; payload={k:s[k] for k in ('width','height','steps','cfg_scale','sampler_name','scheduler')}
                 payload.update(prompt=', '.join([f"<lora:{x['name']}:{x['weight']}>" for x in s['loras']]+[row['positive']]),negative_prompt=row['negative'],seed=seed,batch_size=1,n_iter=1,save_images=True)
                 if s['checkpoint']: payload['override_settings']={'sd_model_checkpoint':s['checkpoint']}; payload['override_settings_restore_afterwards']=True
                 with requests.get(base+'/sdapi/v1/progress',params={'skip_current_image':'true'},timeout=5) as resp:
@@ -463,10 +476,10 @@ def worker(app, job, p, tasks, forge_lock):
                 with LOCK:
                     if p['id'] is not None:
                         path,latest=project(p['id'])
-                        latest['images']=replace_image(latest['images'],dict(id=iid,prompt_id=row['id'],seed=seed,path=rel,output_root=str(folder)))
+                        latest['images']=replace_image(latest['images'],dict(id=iid,prompt_id=row['id'],seed=seed,path=rel,output_root=str(folder),muse=job['muse']))
                         write(path,latest)
                     else:
-                        job['single_image']=dict(id=iid,path=rel,output_root=str(folder))
+                        job['single_image']=dict(id=iid,path=rel,output_root=str(folder),muse=job['muse'])
                     job['completed']+=1; job['last_completed']=dict(prompt_index=index,seed=seed,image_id=iid)
                     write(jp,job)
             job['status']='cancelled' if job['cancel'] else 'completed'
@@ -502,8 +515,8 @@ def generate(pid):
         if len(tasks)>200 or any(not row['positive'].strip() for _,row,_ in tasks): fail('Maximum 200 images; nonempty prompts required')
         target_ids={row['id'] for _,row,_ in tasks}
         if len({(x['prompt_id'],x['seed']) for x in p['images'] if x['prompt_id'] not in target_ids} | {(row['id'],seed) for _,row,seed in tasks})>2000: fail('Project image limit',409)
-        if len(history['ids'])>=1000 or (muse and history['count']+len(tasks)>500): fail('Daily limit',429)
-        try: disk()
+        if len(history['ids'])>=1000 or (muse and history['count']+len(tasks)>DAILY_MUSE_IMAGES): fail('Daily limit',429)
+        try: disk(muse)
         except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
@@ -533,8 +546,8 @@ def generate_single():
         if not row['positive'].strip(): fail('Nonempty prompt required')
         s=settings(d.get('settings',{}))
         if len(s['seeds'])!=1: fail('Exactly one seed required')
-        if len(history['ids'])>=1000 or (muse and history['count']+1>500): fail('Daily limit',429)
-        try: disk()
+        if len(history['ids'])>=1000 or (muse and history['count']+1>DAILY_MUSE_IMAGES): fail('Daily limit',429)
+        try: disk(muse)
         except RuntimeError as e: fail(str(e),507)
         lock=current_app.config['FORGE_GENERATION_LOCK']
         if not lock.acquire(False): fail('Forge Neo busy',409)
@@ -640,10 +653,15 @@ def image(name):
         for item in image_items():
             if item['id'] != iid or 'path' not in item:
                 continue
-            configured=current_app.config['APP_CONFIG'].get('viewer_output_dir')
-            if not configured: fail('Output folder not configured',404)
-            folder=Path(configured).resolve()
-            if str(folder)!=item.get('output_root'): fail('Output folder changed',404)
+            folders=[]
+            if item.get('muse') is not False:
+                try: folders.append(muse_output_folder())
+                except RuntimeError: pass
+            if item.get('muse') is not True:
+                configured=current_app.config['APP_CONFIG'].get('viewer_output_dir')
+                if configured: folders.append(Path(configured).resolve())
+            folder=next((f for f in folders if str(f)==item.get('output_root')),None)
+            if folder is None: fail('Output folder changed or not configured',404)
             path=(folder/item['path']).resolve()
             if not path.is_relative_to(folder) or not path.is_file(): fail('Image not found',404)
             if name.endswith('.jpg'):
