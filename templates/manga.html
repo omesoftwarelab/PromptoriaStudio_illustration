@@ -14,14 +14,14 @@
             {% include "common/navigation.html" %}
             <h1>漫画作成</h1><button id="newProject">新規作成</button><button id="saveProject">プロジェクト保存</button><button id="saveAs">名前を付けて保存</button><button id="openProject">プロジェクトを開く</button><button id="exportPng">PNG出力</button><button id="museMessage" type="button">Museとの連携メッセージ</button><span id="projectTitle"></span><span id="status" role="status"></span></header>
 <main>
-            <aside>
+            <aside class="manga-left">
                 <h2>コマ割り</h2>
                 <div id="layouts"></div>
-                <h2>自由配置画像</h2>
+                <h2>レイヤー</h2>
                 <input type="file" id="pageImageFile" accept="image/*" hidden>
-                <button id="pageImageAdd">画像を追加</button>
-                <select id="pageImageList" size="4" style="width:100%"></select>
-                <h2>自由配置文字・吹き出し</h2><button id="pageTextAdd">文字を追加</button> <button id="pageBalloonAdd">吹き出しを追加</button><select id="pageLayerList" size="4" style="width:100%"></select>
+                <div class="manga-layer-add"><button id="pageImageAdd" title="画像を追加">画像</button>
+                
+                <button id="pageTextAdd" title="自由配置文字を追加">文字</button> <button id="pageBalloonAdd" title="自由配置吹き出しを追加">吹き出し</button></div><div id="pageItemList" aria-label="レイヤー（上から前面順）"></div><div class="layer-actions" id="pageVisibilityActions"></div><div id="panelLayerAdd" class="layer-actions"></div>
                 <h2>漫画の企画</h2>
                 <div id="pagePlan"></div><button id="generateAll">全コマ生成</button></aside>
             <section id="workspace">
@@ -30,31 +30,39 @@
             <aside>
                 <div id="panelEditor">
                 <h2 id="panelTitle">コマ設定</h2>
-                <div id="panelPlan"></div>
-                <fieldset id="fields" disabled><label>プロンプト<textarea id="positive" maxlength="10000"></textarea></label><label>ネガティブプロンプト<textarea id="negative" maxlength="10000"></textarea></label><label>画像サイズ<select id="size"></select></label><label>Steps<input id="steps" type="number"></label><label>CFG Scale<input id="cfg_scale" type="number" step="0.1"></label><label>Seed<input id="seed" type="number"></label><label>Sampler<input id="sampler_name" list="samplers"></label><datalist id="samplers"></datalist><label>Scheduler<input id="scheduler" list="schedulers"></label><datalist id="schedulers"></datalist><label>Checkpoint<input id="checkpoint" list="models"></label><datalist id="models"></datalist><label>LoRA<textarea id="loras" placeholder="&lt;lora:name:weight&gt;"></textarea></label><button id="catalog">生成設定一覧を取得</button> <button id="generate">画像生成</button> <button id="apply">生成設定を反映</button><hr><div id="imageControls"><input type="file" id="imageFile" accept="image/*" hidden><button id="openImage">画像を開く</button> <button id="panelImageVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="deleteImage">画像を削除</button> <button id="panelRemoveBackground">背景除去</button> <button id="panelCrop" type="button">切り抜き</button><label>拡大率 <input id="scale" type="range" min="-1" max="1" step="0.001" value="0"><output id="scaleValue">1.00</output></label><button id="resetImage">位置・拡大率をリセット</button><p>画像をドラッグして移動できます。</p>
-                    </div><hr><section id="layerControls">
-                        <h2>文字・吹き出し</h2><button id="addText">文字を追加</button> <button id="addBalloon">吹き出しを追加</button><label>レイヤー<select id="layerList" size="4"></select></label><div id="layerProperties"></div><button id="layerApply">レイヤー設定を反映</button> <button id="layerVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="layerDelete">削除</button> <button id="layerUp">前面へ</button> <button id="layerDown">背面へ</button></section>
+                <div class="editor-tabs" role="group" aria-label="編集項目"><button type="button" data-editor-tab="generation">画像生成</button><button type="button" data-editor-tab="image">画像編集</button><button type="button" data-editor-tab="layers">文字・吹き出し</button></div>
+                <fieldset id="fields" disabled><section id="generationControls"><div id="panelPlan"></div><label>プロンプト<textarea id="positive" maxlength="10000"></textarea></label><label>ネガティブプロンプト<textarea id="negative" maxlength="10000"></textarea></label><label>画像サイズ<select id="size"></select></label><label>Steps<input id="steps" type="number"></label><label>CFG Scale<input id="cfg_scale" type="number" step="0.1"></label><label>Seed<input id="seed" type="number"></label><label>Sampler<input id="sampler_name" list="samplers"></label><datalist id="samplers"></datalist><label>Scheduler<input id="scheduler" list="schedulers"></label><datalist id="schedulers"></datalist><label>Checkpoint<input id="checkpoint" list="models"></label><datalist id="models"></datalist><label>LoRA<textarea id="loras" placeholder="&lt;lora:name:weight&gt;"></textarea></label><button id="catalog">生成設定一覧を取得</button> <button id="generate">画像生成</button> <button id="apply">生成設定を反映</button></section><div id="imageControls" hidden><input type="file" id="imageFile" accept="image/*" hidden><section class="setting-group"><h3>画像加工</h3><button id="openImage">画像を開く</button> <button id="panelRemoveBackground">背景除去</button> <button id="panelCrop" type="button">切り抜き</button></section><section class="setting-group"><h3>位置・サイズ</h3><label>拡大率 (%) <input id="scale" type="range" min="10" max="1000" step="1" value="100"><input id="scaleValue" type="number" min="10" max="1000" step="1" value="100"></label><button id="resetImage">位置・拡大率をリセット</button></section> <button id="panelImageVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="deleteImage" class="layer-delete">削除</button><p>画像をドラッグして移動できます。</p>
+                    </div><section id="layerControls" hidden>
+                        <h2>文字・吹き出し</h2><button id="addText">文字を追加</button> <button id="addBalloon">吹き出しを追加</button><label>レイヤー<select id="layerList" size="4"></select></label><div class="layer-actions"><button id="layerVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="layerUp" title="前面へ移動" aria-label="前面へ移動">▲</button> <button id="layerDown" title="背面へ移動" aria-label="背面へ移動">▼</button> <button id="layerDelete" class="layer-delete">削除</button></div><div id="layerProperties"></div></section>
                 </fieldset>
                 </div>
                 <div id="pageLayerEditor" hidden></div>
                 <div id="pageImageEditor" hidden>
                 <h2>自由配置画像</h2>
-                <label>拡大率<input id="pageImageScale" type="number" min="0.01" max="10" step="0.01"></label>
-                <label>回転角度<input id="pageImageRotation" type="number" min="-360" max="360" step="1"></label>
-                <button id="pageImageUp">前面へ</button> <button id="pageImageDown">背面へ</button> <button id="pageImageVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="pageImageDelete">削除</button> <button id="pageRemoveBackground">背景除去</button> <button id="pageCrop" type="button">切り抜き</button>
-                </div>
+                <section class="setting-group"><h3>画像加工</h3><div class="image-tools"><button id="pageRemoveBackground">背景除去</button> <button id="pageCrop" type="button">切り抜き</button></div></section><section class="setting-group"><h3>位置・サイズ・回転</h3><label>拡大率 (%)<input id="pageImageScaleSlider" type="range" min="1" max="1000" step="1"><input id="pageImageScale" type="number" min="1" max="1000" step="1"></label>
+                <label>回転角度 (°)<input id="pageImageRotationSlider" type="range" min="-360" max="360" step="1"><input id="pageImageRotation" type="number" min="-360" max="360" step="1"></label>
+                </section><div class="layer-actions"><button id="pageImageVisibility" type="button" aria-label="非表示" title="非表示">👁</button> <button id="pageImageUp" title="前面へ移動" aria-label="前面へ移動">▲</button> <button id="pageImageDown" title="背面へ移動" aria-label="背面へ移動">▼</button> <button id="pageImageDelete" class="layer-delete">削除</button> 
+                </div></div>
             </aside>
         </main>
 <dialog id="cropDialog">
     <h2>画像の切り抜き</h2>
-    <label>形状<select id="cropShape"><option value="circle">円形</option><option value="ellipse">楕円形</option><option value="rectangle">矩形</option></select></label>
-    <div><canvas id="cropCanvas" style="max-width:75vw;max-height:55vh;touch-action:none;display:block"></canvas></div>
-    <label>X <input id="cropX" type="number" min="0" step="1"></label>
-    <label>Y <input id="cropY" type="number" min="0" step="1"></label>
-    <label>幅 <input id="cropW" type="number" min="1" step="1"></label>
-    <label>高さ <input id="cropH" type="number" min="1" step="1"></label>
-    <button id="cropApply" type="button">自由配置画像に追加</button>
-    <button id="cropClose" type="button">閉じる</button>
+    <div class="crop-layout">
+        <div class="crop-preview"><canvas id="cropCanvas"></canvas></div>
+        <div class="crop-settings">
+            <label>形状<select id="cropShape"><option value="circle">円形</option><option value="ellipse">楕円形</option><option value="rectangle">矩形</option></select></label>
+            <div class="paired-fields">
+                <label>X <input id="cropX" type="number" min="0" step="1"></label>
+                <label>Y <input id="cropY" type="number" min="0" step="1"></label>
+                <label>幅 <input id="cropW" type="number" min="1" step="1"></label>
+                <label>高さ <input id="cropH" type="number" min="1" step="1"></label>
+            </div>
+        </div>
+    </div>
+    <div class="crop-actions">
+        <button id="cropApply" type="button">自由配置画像に追加</button>
+        <button id="cropClose" type="button">閉じる</button>
+    </div>
 </dialog>
 {% include "common/project_explorer.html" %}
 {% set background_editor_single = true %}{% include "common/background_editor.html" %}

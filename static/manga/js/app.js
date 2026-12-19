@@ -2,9 +2,18 @@ import { pageImageEditor, exportPageImages } from './page_images.js';
 import { layerEditor, paintLayers } from './layers.js';
 import { api } from './api.js';
 import { mini } from './layout.js';
-import { draw, position, bounds, overlay } from './canvas.js';
+import { draw, position, bounds, overlay, layerDrag } from './canvas.js';
 const $ = id => document.getElementById(id);
 let state, selected = null, dirty = false, busy = false;
+let dragging = false;
+const editQueue = [];
+function beginDrag() { dragging = true; }
+function endDrag() { dragging = false; drainEdits(); }
+function drainEdits() {
+    if (busy || dragging || !editQueue.length) return;
+    const {fn, resolve} = editQueue.shift();
+    action(fn, false, true).then(resolve);
+}
 const keys = ['positive', 'negative', 'size', 'steps', 'cfg_scale', 'seed', 'sampler_name', 'scheduler', 'checkpoint', 'loras'];
 const settingsKeys = keys.slice(2);
 const status = t => $('status').textContent = t;
@@ -62,13 +71,37 @@ const editor = layerEditor(api, action, () => state, () => state?.panels.find(p 
 }, status, () => dirty);
 let pageLayerActive = false;
 const pageControls = $('layerControls').cloneNode(true);
+pageControls.hidden = false;
 pageControls.id = 'page_layerControls';
 for (const el of pageControls.querySelectorAll('[id]')) el.id = 'page_' + el.id;
 $('pageLayerEditor').append(pageControls);
+const pageVisibilityActions = $('pageVisibilityActions');
+const expandedPanels = new Set();
+const collapsedPanels = new Set();
+const actionGroups = {
+    panel: ['panelImageVisibility','deleteImage'],
+    layer: ['layerVisibility','layerUp','layerDown','layerDelete'],
+    pageLayer: ['page_layerVisibility','page_layerUp','page_layerDown','page_layerDelete'],
+    image: ['pageImageVisibility','pageImageUp','pageImageDown','pageImageDelete']
+};
+for (const id of Object.values(actionGroups).flat()) pageVisibilityActions.append($(id));
+for (const id of ['addText','addBalloon']) $('panelLayerAdd').append($(id));
+$('addText').textContent = 'コマに文字を追加';
+$('addBalloon').textContent = 'コマに吹き出しを追加';
+for (const id of ['layerList','page_layerList']) $(id).closest('label').style.display = 'none';
+for (const id of ['page_addText','page_addBalloon']) $(id).hidden = true;
 const pageEditor = layerEditor(api, action, () => state, () => ({id:'page',layers:state?.page_layers || []}), s => {
     state=s; pageImages.clearSelection(); pageLayerActive=true; render();
 }, status, () => dirty || editor.isDirty(), true);
-const pageImages = pageImageEditor(api, imageAction, () => state, s => { state = s; }, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()), renderImageOnly, () => { pageLayerActive=false; });
+const pageImages = pageImageEditor(api, imageAction, () => state, s => { state = s; }, () => !busy && !dragging && !dirty && !(editor.isDirty() || pageEditor.isDirty()), renderImageOnly, () => { pageLayerActive=false; }, beginDrag, endDrag);
+const tabSections = {generation:'generationControls', image:'imageControls', layers:'layerControls'};
+function showEditorTab(tab) {
+    for (const [key,id] of Object.entries(tabSections)) $(id).hidden = key !== tab;
+    for (const b of document.querySelectorAll('[data-editor-tab]')) b.setAttribute('aria-pressed', String(b.dataset.editorTab === tab));
+}
+for (const b of document.querySelectorAll('[data-editor-tab]')) b.onclick = () => showEditorTab(b.dataset.editorTab);
+showEditorTab('generation');
+editor.onSelection(() => { if (editor.selected()) showEditorTab('layers'); if (state) renderPageItemList(); });
 const backgroundRows = [];
 const backgroundEditor = BackgroundEditor.create({rows:backgroundRows,single:true,rectangle:true,
     options:()=>({blur:'0',shrink:'0',white:'0'}),
@@ -115,7 +148,7 @@ function paintCrop(){
     cropCtx.save();cropCtx.beginPath();cropCtx.rect(0,0,cw,ch);
     if($('cropShape').value==='rectangle')cropCtx.rect(x,y,w,h);
     else {cropCtx.moveTo(x+w,y+h/2);cropCtx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);}
-    cropCtx.fillStyle='rgba(0,0,0,.55)';cropCtx.fill('evenodd');cropCtx.restore();
+    cropCtx.fillStyle='rgba(0,0,0,.55)';cropCtx.fill('evenodd');cropCtx.restore();cropCtx.strokeStyle='white';cropCtx.strokeRect(x,y,w,h);cropCtx.fillStyle='white';for(const a of [0,.5,1])for(const b of [0,.5,1])if(a!==.5||b!==.5)cropCtx.fillRect(x+a*w-3,y+b*h-3,6,6);
 }
 async function openCrop(source,kind,url){
     if(!source?.image||busy||dirty||editor.isDirty()||pageEditor.isDirty())return;
@@ -132,8 +165,13 @@ async function openCrop(source,kind,url){
     });
 }
 function cropPoint(e){const r=cropCanvas.getBoundingClientRect();return [Math.max(0,Math.min(cropImg.naturalWidth,Math.round((e.clientX-r.left)/r.width*cropImg.naturalWidth))),Math.max(0,Math.min(cropImg.naturalHeight,Math.round((e.clientY-r.top)/r.height*cropImg.naturalHeight)))];}
-cropCanvas.onpointerdown=e=>{if(e.button!==0)return;cropDrag=cropPoint(e);cropCanvas.setPointerCapture(e.pointerId);};
-cropCanvas.onpointermove=e=>{if(!cropDrag)return;const [a,b]=cropDrag,[x,y]=cropPoint(e);let w=Math.abs(x-a),h=Math.abs(y-b);if($('cropShape').value==='circle')w=h=Math.min(w,h);if(w&&h)setCropBox([x<a?a-w:a,y<b?b-h:b,w,h]);};
+cropCanvas.onpointerdown=e=>{if(e.button!==0)return;const point=cropPoint(e),box=cropBox(),[x,y,w,h]=box,[px,py]=point,r=cropCanvas.getBoundingClientRect(),tx=10*cropImg.naturalWidth/r.width,ty=10*cropImg.naturalHeight/r.height;let sx=Math.abs(px-x)<tx?-1:Math.abs(px-x-w)<tx?1:0,sy=Math.abs(py-y)<ty?-1:Math.abs(py-y-h)<ty?1:0;const inside=px>=x-tx&&px<=x+w+tx&&py>=y-ty&&py<=y+h+ty;cropDrag={point,box,sx,sy,inside};cropCanvas.setPointerCapture(e.pointerId);};
+cropCanvas.onpointermove=e=>{if(!cropDrag)return;const {point:[a,b],box:[x,y,w,h],sx,sy,inside}=cropDrag,[px,py]=cropPoint(e),W=cropImg.naturalWidth,H=cropImg.naturalHeight,dx=px-a,dy=py-b,cl=(v,l,u)=>Math.max(l,Math.min(u,v));
+ if(!inside){let nw=Math.abs(dx),nh=Math.abs(dy);if($('cropShape').value==='circle')nw=nh=Math.min(nw,nh);if(nw&&nh)setCropBox([dx<0?a-nw:a,dy<0?b-nh:b,nw,nh]);return;}
+ if(!sx&&!sy){setCropBox([cl(x+dx,0,W-w),cl(y+dy,0,H-h),w,h]);return;}
+ let nw=sx?cl(w+sx*dx,1,sx<0?x+w:W-x):w,nh=sy?cl(h+sy*dy,1,sy<0?y+h:H-y):h;
+ if((sx&&sy)||$('cropShape').value==='circle'){const k=cl(sx&&sy?(nw/w+nh/h)/2:sx?nw/w:nh/h,Math.max(1/w,1/h),Math.min((sx<0?x+w:W-x)/w,(sy<0?y+h:H-y)/h));nw=Math.max(1,Math.round(w*k));nh=Math.max(1,Math.round(h*k));if($('cropShape').value==='circle')nh=nw;}
+ setCropBox([sx<0?x+w-nw:x,sy<0?y+h-nh:y,nw,nh]);};
 cropCanvas.onpointerup=cropCanvas.onpointercancel=()=>{cropDrag=null;};
 $('cropShape').onchange=()=>{const [x,y,w,h]=cropBox();if($('cropShape').value==='circle')setCropBox([x,y,Math.min(w,h),Math.min(w,h)]);else paintCrop();};
 for(const k of cropFields)$(k).oninput=paintCrop;
@@ -147,7 +185,7 @@ $('panelCrop').onclick=()=>openCrop(state.panels.find(p=>p.id===selected),'panel
 $('pageCrop').onclick=()=>{const p=pageImages.current();if(p)openCrop(p,'page-image',`/api/muse/manga/page-images/${p.id}`);};
 function render() {
     if (!state.panels.some(p => p.id === selected)) selected = state.panels[0]?.id;
-    draw($('page'), state, selected, choose, upload, transform, editor, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()));
+    draw($('page'), state, selected, choose, upload, transform, editor, () => !busy && !dragging && !dirty && !(editor.isDirty() || pageEditor.isDirty()), beginDrag, endDrag);
     const p = state.panels.find(p => p.id === selected);
     $('fields').disabled = !p;
     $('panelTitle').textContent = p ? `コマ ${state.panels.indexOf(p) + 1} の設定` : 'コマ設定';
@@ -164,9 +202,9 @@ function render() {
     dirty = false;
     $('projectTitle').textContent = (state.project_title || '未保存') + (state.saved_revision !== state.revision ? ' *' : '');
     const t = p?.transform || { scale: 1, x: 0, y: 0 };
-    $('scale').value = Math.log10(t.scale);
-    $('scaleValue').value = t.scale.toFixed(2);
-    for (const k of ['scale', 'deleteImage', 'resetImage', 'panelRemoveBackground', 'panelCrop', 'panelImageVisibility']) $(k).disabled = !p?.image;
+    $('scale').value = Math.round(t.scale*100);
+    $('scaleValue').value = Math.round(t.scale*100);
+    for (const k of ['scale', 'scaleValue', 'deleteImage', 'resetImage', 'panelRemoveBackground', 'panelCrop', 'panelImageVisibility']) $(k).disabled = !p?.image;
     const hidden = p?.image?.visible === false;
     $('panelImageVisibility').textContent = hidden ? '👁̸' : '👁';
     $('panelImageVisibility').title = $('panelImageVisibility').ariaLabel = hidden ? '表示' : '非表示';
@@ -178,7 +216,7 @@ function discard() {
     return !(dirty || (editor.isDirty() || pageEditor.isDirty())) || confirm('未反映の変更を破棄しますか？');
 }
 function choose(id) {
-    if (busy || !discard()) return false;
+    if (busy || dragging || !discard()) return false;
     if (id !== selected || pageImages.hasSelection() || pageLayerActive) {
         pageImages.clearSelection();
         pageLayerActive=false;
@@ -187,15 +225,18 @@ function choose(id) {
     }
     return true;
 }
-async function action(fn) {
-    if (busy) return;
+async function action(fn, edit = false, queued = false) {
+    if (edit) return new Promise(resolve => { editQueue.push({fn, resolve}); drainEdits(); });
+    if (busy || dragging) return;
     busy = true;
     try {
         await fn();
     } catch (e) {
+        if (queued) render();
         status(e.message);
     } finally {
         busy = false;
+        drainEdits();
     }
 }
 for (const k of keys) $(k).oninput = () => {
@@ -252,7 +293,7 @@ await action(async () => {
     render();
 });
 setInterval(() => {
-    if (!state || dirty || (editor.isDirty() || pageEditor.isDirty()) || busy || $('preview').open || cropDialog.open || document.getElementById('projectDialog').open) return;
+    if (!state || dirty || (editor.isDirty() || pageEditor.isDirty()) || busy || dragging || editQueue.length || $('preview').open || cropDialog.open || document.getElementById('projectDialog').open) return;
     action(async () => {
         const s = await api('/state');
         if (!dirty && s.revision !== state.revision) {
@@ -264,7 +305,7 @@ setInterval(() => {
     });
 }, 2000);
 
-function imageAction(fn) {
+function imageAction(fn, edit = false) {
     if ((editor.isDirty() || pageEditor.isDirty())) {
         status('先に文字設定を反映してください');
         return;
@@ -278,7 +319,7 @@ function imageAction(fn) {
             dirty = true;
         }
         status('画像設定を反映しました');
-    });
+    }, edit);
 }
 function renderImageOnly() {
     const free = pageImages.hasSelection();
@@ -286,28 +327,99 @@ function renderImageOnly() {
     $('panelEditor').hidden = free || pageLayerActive;
     $('pageLayerEditor').hidden = !pageLayerActive;
     $('pageImageEditor').hidden = !free;
-    draw($('page'), state, free || pageLayerActive ? null : selected, choose, upload, transform, editor, () => !busy && !dirty && !(editor.isDirty() || pageEditor.isDirty()));
+    draw($('page'), state, free || pageLayerActive ? null : selected, choose, upload, transform, editor, () => !busy && !dragging && !dirty && !(editor.isDirty() || pageEditor.isDirty()), beginDrag, endDrag);
     pageImages.render();
     renderPageLayers();
+    renderPageItemList();
     const t = state.panels.find(p => p.id === selected)?.transform || { scale: 1 };
-    $('scale').value = Math.log10(t.scale);
-    $('scaleValue').value = t.scale.toFixed(2);
+    $('scale').value = Math.round(t.scale*100);
+    $('scaleValue').value = Math.round(t.scale*100);
 }
 function selectPageLayer(id) {
-    if (busy || dirty || editor.isDirty() || pageEditor.isDirty()) return false;
+    if (busy || dragging || dirty || editor.isDirty() || pageEditor.isDirty()) return false;
     pageImages.clearSelection(); pageLayerActive=true;
     return pageEditor.select(id);
 }
 pageEditor.onSelection(() => { if(state) renderImageOnly(); });
+pageEditor.onPreview(v=>renderPageLayers(v));
+editor.onPreview(v=>{const p=state.panels.find(p=>p.id===selected), b=[...$('page').children].find(e=>e.dataset.pid===selected), c=b?.querySelector('canvas');if(c&&p){paintLayers(c,{...p,layers:p.layers.map(l=>l.id===v.id?v:l)});overlay(b,p,v);delete c.dataset.key;}});
 for (const [id,type] of [['pageTextAdd','text'],['pageBalloonAdd','balloon']]) $(id).onclick=()=>{
     if (!busy && !dirty && !editor.isDirty() && !pageEditor.isDirty()) pageEditor.add(type);
 };
-$('pageLayerList').onchange=()=>{if(!selectPageLayer($('pageLayerList').value)) renderPageLayers();};
-function renderPageLayers() {
+function renderPageItemList() {
+    const list = $('pageItemList');
+    const images = state.page_images || [], layers = state.page_layers || [];
+    const free = pageImages.hasSelection(), panelActive = !free && !pageLayerActive;
+    const activePanel = state.panels.find(p => p.id === selected);
+    const activeLayer = activePanel?.layers?.find(l => l.id === editor.selected());
+    const group = free ? 'image' : pageLayerActive ? 'pageLayer' : activeLayer ? 'layer' : 'panel';
+    for (const [key, ids] of Object.entries(actionGroups)) for (const id of ids) $(id).hidden = key !== group || id.endsWith('Visibility');
+    $('panelLayerAdd').hidden = !panelActive || !activePanel;
+    list.replaceChildren();
+    function row(name, active, select, parent, item, kind, visibility, toggle) {
+        const r = document.createElement('div'); r.className = 'manga-tree-row';
+        r.classList.toggle('selected', active);
+        const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'manga-tree-eye';
+        const hidden = item?.visible === false;
+        eye.setAttribute('aria-label', hidden ? '表示' : '非表示'); eye.title = eye.getAttribute('aria-label');
+        eye.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>${hidden ? '<path d="M3 3l18 18"/>' : ''}</svg>`;
+        eye.disabled = !item; eye.onclick = visibility; r.append(eye);
+        const t = document.createElement(toggle ? 'button' : 'span'); t.className = 'manga-tree-toggle';
+        if (toggle) {
+            t.type = 'button'; t.textContent = toggle.open ? '▾' : '▸'; t.setAttribute('aria-expanded', String(toggle.open));
+            t.setAttribute('aria-label', toggle.open ? '折りたたむ' : '展開する'); t.onclick = toggle.click;
+        }
+        r.append(t);
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'manga-tree-item';
+        const symbol = document.createElement('span'); symbol.className = 'manga-tree-kind'; symbol.setAttribute('aria-hidden','true');
+        const paths = {image:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',text:'<path d="M5 5h14M12 5v14M8 19h8"/>',balloon:'<path d="M4 4h16v12H10l-5 4v-4H4Z"/>',panel:'<rect x="4" y="3" width="16" height="18"/>'};
+        symbol.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">${paths[kind]}</svg>`;
+        const label = document.createElement('span'); label.textContent = name; label.className = 'manga-tree-name';
+        button.append(symbol,label); button.title = name; button.setAttribute('aria-pressed', String(active)); button.onclick = select;
+        r.append(button); parent.append(r);
+    }
+    function toggleVisibility(select, id) {
+        if (busy || dragging || dirty || editor.isDirty() || pageEditor.isDirty()) return;
+        if (select() !== false) $(id).click();
+    }
+    const nameOf = l => l.type === 'text' ? l.text || '文字' : '吹き出し';
+    for (const id of [...(state.page_order || [])].reverse()) {
+        const image = images.find(v => v.id === id), layer = layers.find(v => v.id === id);
+        if (!image && !layer) continue;
+        const selectItem = () => {
+            if (busy || dragging || dirty || editor.isDirty() || pageEditor.isDirty()) return false;
+            if (image) { pageImages.select(id); renderImageOnly(); return true; }
+            return selectPageLayer(id);
+        };
+        row(image ? `画像 ${images.indexOf(image)+1}` : nameOf(layer),
+            image ? free && pageImages.current()?.id === id : pageLayerActive && pageEditor.selected() === id,
+            selectItem, list, image || layer, image ? 'image' : layer.type,
+            () => toggleVisibility(selectItem, image ? 'pageImageVisibility' : 'page_layerVisibility'));
+    }
+    for (const [i,p] of state.panels.entries()) {
+        if (panelActive && p.id === selected && !collapsedPanels.has(p.id)) expandedPanels.add(p.id);
+        const open = expandedPanels.has(p.id);
+        const choosePanel = layerId => {
+            if (!choose(p.id)) return false;
+            if (!editor.select(layerId)) return false;
+            if (!layerId && !$('layerControls').hidden) showEditorTab('image');
+            renderImageOnly(); return true;
+        };
+        row(`コマ ${i+1}`, panelActive && p.id === selected && !activeLayer,
+            () => choosePanel(null), list, p.image, 'panel', () => { if (!busy && !dirty && !editor.isDirty() && !pageEditor.isDirty() && p.image) transform(p.id, {visible:p.image.visible === false}); }, {open, click: () => {
+                if (open) { expandedPanels.delete(p.id); collapsedPanels.add(p.id); }
+                else { expandedPanels.add(p.id); collapsedPanels.delete(p.id); }
+                renderPageItemList();
+            }});
+        if (!open) continue;
+        const children = document.createElement('div'); children.className = 'manga-tree-children'; list.append(children);
+        for (const l of [...(p.layers || [])].reverse()) row(nameOf(l),
+            panelActive && p.id === selected && editor.selected() === l.id, () => choosePanel(l.id), children, l, l.type, () => toggleVisibility(() => choosePanel(l.id), 'layerVisibility'));
+    }
+}
+function renderPageLayers(preview) {
     const page=$('page'), w=page.offsetWidth,h=page.offsetHeight;
-    const all=state.page_layers || [], list=$('pageLayerList');
-    list.replaceChildren(...all.map(l=>new Option(l.type==='text'?l.text||'文字':l.balloonType,l.id)));
-    list.value=pageLayerActive?pageEditor.selected()||'':'';
+    const all=(state.page_layers || []).map(l=>preview?.id===l.id?preview:l);
     for(const el of page.querySelectorAll('.page-free-layer')) if(!all.some(l=>l.id===el.dataset.layerId)) el.remove();
     for(const l of all){
         let el=[...page.querySelectorAll('.page-free-layer')].find(e=>e.dataset.layerId===l.id);
@@ -321,11 +433,12 @@ function renderPageLayers() {
             if(e.button!==0 || !selectPageLayer(l.id))return;
             e.preventDefault();const sx=e.clientX,sy=e.clientY,mode=e.target.dataset.handle;let next=null;
             el.setPointerCapture(e.pointerId);
+            beginDrag();
             const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
             el.onpointermove=ev=>{const dx=ev.clientX-sx,dy=ev.clientY-sy;if(Math.hypot(dx,dy)<3&&!next)return;
-                next=mode==='tail'?{tailX:clamp(l.tailX+dx/w,-1,1),tailY:clamp(l.tailY+dy/h,-1,1)}:mode==='resize'?(l.type==='balloon'?{width:clamp(l.width+2*dx/w,.05,1),height:clamp(l.height+2*dy/h,.05,1)}:{fontSize:clamp(l.fontSize*(1+2*dx/Math.max(1,bounds(l,w,h)[0])),.01,.25)}):{x:clamp(l.x+dx/w,0,1),y:clamp(l.y+dy/h,0,1)};paint({...l,...next});};
-            const finish=cancel=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;if(next&&!cancel)pageEditor.patch(l.id,next);paint(l);};
-            el.onpointerup=()=>finish(false);el.onpointercancel=()=>finish(true);
+                next=layerDrag(l,mode,dx,dy,w,h);paint({...l,...next});pageEditor.syncFields({...l,...next});};
+            const finish=cancel=>{el.onpointermove=el.onpointerup=el.onpointercancel=el.onlostpointercapture=null;if(next&&!cancel)pageEditor.patch(l.id,next);else {paint(l);pageEditor.syncFields(l);}endDrag();};
+            el.onpointerup=()=>finish(false);el.onpointercancel=el.onlostpointercapture=()=>finish(true);
         };
     }
 }
@@ -349,7 +462,7 @@ function upload(id, file) {
 function transform(id, t) {
     imageAction(async () => {
         state = await api('/panels/' + id + '/transform', 'PATCH', { revision: state.revision, ...t });
-    });
+    }, true);
 }
 $('openImage').onclick = () => $('imageFile').click();
 $('imageFile').onchange = () => {
@@ -365,12 +478,14 @@ $('deleteImage').onclick = () => {
 $('panelImageVisibility').onclick = () => { const p = state.panels.find(p => p.id === selected); if (p?.image) transform(p.id, {visible:p.image.visible === false}); };
 $('resetImage').onclick = () => transform(selected, { scale: 1, x: 0, y: 0 });
 $('scale').oninput = () => {
-    $('scaleValue').value = Math.pow(10, Number($('scale').value)).toFixed(2);
+    $('scaleValue').value = $('scale').value;
     const img = $('page').querySelector('.selected img');
     const p = state.panels.find(p => p.id === selected);
-    if (img && p) position(img, { ...p.transform, scale: Math.pow(10, Number($('scale').value)) });
+    if (img && p) position(img, { ...p.transform, scale: Number($('scale').value)/100 });
 };
-$('scale').onchange = () => transform(selected, { scale: Math.pow(10, Number($('scale').value)) });
+$('scale').onchange = () => transform(selected, { scale: Number($('scale').value)/100 });
+$('scaleValue').oninput=()=>{if($('scaleValue').validity.valid && $('scaleValue').value){$('scale').value=$('scaleValue').value;$('scale').oninput();}};
+$('scaleValue').onchange = () => { if ($('scaleValue').reportValidity()) transform(selected, {scale:Number($('scaleValue').value)/100}); };
 
 $('catalog').onclick = () => action(async () => {
     const d = await api('/capabilities');
@@ -461,13 +576,14 @@ function replaceOK() {
     return projectClean() && (state.saved_revision === state.revision || confirm('プロジェクトに未保存の変更があります。破棄しますか？'));
 }
 async function projectCall(path, method, data) {
-    if (busy) throw Error('処理中です');
+    if (busy || dragging || editQueue.length) throw Error('処理中です');
     busy = true;
     try {
         state = await api(path, method, { revision: state.revision, ...data });
         render();
     } finally {
         busy = false;
+        drainEdits();
     }
 }
 const explorer = window.ProjectExplorer.create($('projectDialog'), {    

@@ -3,13 +3,19 @@
 }
 body {
     margin: 0;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
     background: #202124;
     color: #eee;
     font: 14px system-ui,sans-serif;
     color-scheme: dark
 }
 header {
-    height: 56px;
+    min-height: 56px;
+    flex: none;
+    flex-wrap: wrap;
+    padding-block: 8px;
     display: flex;
     align-items: center;
     gap: 24px;
@@ -24,24 +30,31 @@ h2 {
 }
 main {
     display: grid;
-    grid-template-columns: 200px minmax(260px,1fr) 340px;
-    height: calc(100dvh - 56px)
+    grid-template-columns: minmax(160px, 200px) minmax(0,1fr) minmax(280px,340px);
+    flex: 1;
+    min-height: 0
 }
 aside {
     padding: 12px;
+    min-width: 0;
+    min-height: 0;
     overflow: auto;
     background: #292b30
 }
 #workspace {
     overflow: auto;
+    min-width: 0;
+    min-height: 0;
     display: grid;
     place-items: center;
+    container-type: size;
     padding: 24px
 }
 #page {
     position: relative;
     background: white;
     width: min(100%,calc((100dvh - 110px)*.707));
+    width: min(100%, calc(100cqh * 210 / 297));
     aspect-ratio: 210/297;
     border: 8px solid white
 }
@@ -101,11 +114,14 @@ textarea {
 #status {
     overflow-wrap: anywhere
 }
+@media(min-width:801px) {
+    body { height: 100dvh; overflow: hidden; }
+}
 @media(max-width:800px) {
-    main {
-        grid-template-columns: 120px minmax(200px,1fr) 240px;
-        overflow: auto
-    }
+    main { grid-template-columns: minmax(0,1fr); }
+    #workspace { min-height: 280px; height: 65dvh; padding: 12px; }
+    main > aside { overflow: visible; }
+    #layouts { grid-template-columns: repeat(auto-fit,minmax(80px,1fr)); }
 }
 #page .panel {
     overflow: hidden;
@@ -164,7 +180,8 @@ textarea {
 }
 .layer-selection {
     position: absolute;
-    border: 1px dashed #479cff;
+    border: 1.5px dashed #3b82f6;
+    box-sizing: border-box;
     pointer-events: none;
     z-index: 3
 }
@@ -172,8 +189,10 @@ textarea {
     position: absolute;
     width: 12px;
     height: 12px;
-    background: #479cff;
-    border: 1px solid white;
+    background: #3b82f6;
+    border: 2px solid white;
+    box-sizing: border-box;
+    touch-action: none;
     pointer-events: auto;
     transform: translate(-50%,-50%);
     cursor: nwse-resize
@@ -213,3 +232,60 @@ header h1 {
 .page-layer-hit { position:absolute; pointer-events:auto; touch-action:none; cursor:move; }
 #page_layerProperties textarea { min-height:65px; }
 #page_layerList { width:100%; }
+
+/* Manga editor UI organization */
+#pageItemList { width:100%; margin-top:8px; }
+.editor-tabs { display:flex; gap:4px; margin-bottom:12px; }
+.editor-tabs button { flex:1; padding:6px 3px; }
+.editor-tabs button[aria-pressed="true"] { border-color:#479cff; background:#344c68; }
+.paired-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+#page_layerProperties input:not([type=checkbox]), #page_layerProperties select, #pageImageEditor input { display:block; width:100%; }
+#pageImageEditor label { margin-top:12px; }
+#layerApply, #page_layerApply { margin:8px 0; }
+
+/* Responsive manga editor and crop dialog */
+main > aside button { max-width: 100%; overflow-wrap: anywhere; }
+main > aside input, main > aside select, main > aside textarea { min-width: 0; max-width: 100%; }
+#fields { min-width: 0; }
+#cropDialog { width: min(920px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+.crop-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 240px); gap: 16px; align-items: start; }
+.crop-preview { display: grid; place-items: center; min-width: 0; }
+#cropCanvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 55dvh; object-fit: contain; touch-action: none; }
+.crop-settings input, .crop-settings select { display: block; width: 100%; min-width: 0; }
+.crop-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@media(max-width: 600px) {
+    .crop-layout { grid-template-columns: minmax(0,1fr); }
+    #cropCanvas { max-height: 45dvh; }
+}
+
+.setting-group { border: 1px solid #444; border-radius: 4px; padding: 8px; margin: 8px 0; }
+.setting-group h3 { font-size: 13px; margin: 0 0 6px; }
+.layer-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.layer-delete { color: #ffb4b4; border-color: #a44; }
+#layerList, #page_layerList, #pageItemList { width: 100%; }
+#layerList option:checked, #page_layerList option:checked, #pageItemList option:checked { background: #344c68; color: white; }
+
+/* Unified manga layer tree */
+.manga-left { padding:8px; }
+.manga-left h2 { margin:8px 0 5px; }
+.manga-left #layouts { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; max-height:24dvh; overflow:auto; }
+.manga-left #layouts button { padding:3px; font-size:11px; }
+.manga-left #layouts .mini { margin-bottom:2px; }
+.manga-layer-add { display:flex; gap:3px; }
+.manga-layer-add button { flex:1; min-width:0; padding:4px 2px; font-size:12px; }
+#pageItemList { max-height:32dvh; overflow:auto; margin-top:5px; border:1px solid #444; border-radius:3px; }
+.manga-tree-row { display:flex; align-items:center; height:28px; gap:2px; }
+.manga-tree-row.selected { background:#344c68; color:white; }
+.manga-tree-row:hover:not(.selected) { background:#34373c; }
+.manga-tree-row button { border:0; background:transparent; border-radius:0; padding:0; min-width:0; }
+.manga-tree-row button:focus-visible { outline:1px solid #479cff; outline-offset:-1px; }
+.manga-tree-eye,.manga-tree-toggle { flex:0 0 19px; height:26px; display:grid; place-items:center; }
+.manga-tree-eye:disabled { visibility:hidden; }
+.manga-tree-eye svg,.manga-tree-kind svg { width:15px; height:15px; display:block; }
+.manga-tree-item { flex:1; display:flex; align-items:center; gap:5px; height:100%; text-align:left; overflow:hidden; }
+.manga-tree-kind { flex:none; }
+.manga-tree-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.manga-tree-children { padding-left:12px; }
+#pageVisibilityActions,#panelLayerAdd { margin-top:4px; gap:3px; }
+#pageVisibilityActions button,#panelLayerAdd button { padding:4px; font-size:12px; }
+#pageVisibilityActions [hidden], #panelLayerAdd[hidden], #page_addText[hidden], #page_addBalloon[hidden] { display:none; }
